@@ -39,7 +39,7 @@ import (
 
 // Version is the server version reported to MCP clients and embedded in the
 // outbound User-Agent header. Overridden at build time via -ldflags.
-var Version = "0.1.0"
+var Version = "0.3.1"
 
 func main() {
 	// CRITICAL: MCP stdio transport uses stdout for JSON-RPC framing. Any

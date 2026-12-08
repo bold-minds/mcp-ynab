@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+## [0.3.1] — 2026-12-08
+
 ### Changed
 
 - The server title reported to MCP clients is `YNAB (writes enabled)` when `YNAB_ALLOW_WRITES=1`, instead of always `YNAB (read-only)`.
@@ -154,7 +156,8 @@ Correctness issues discovered during internal code review:
 - Refused redirects log the attempted target URL to stderr so operators can diagnose "why is YNAB returning 3xx" without the error leaking via MCP-visible surfaces.
 - New regression tests for aggregation truncation bounds, transfer exclusion in both weekly_checkin and status, debt credit-balance clamping, age_of_money null-vs-zero semantics, delta cache size cap, task tool context cancellation short-circuit, and deterministic clock override.
 
-[Unreleased]: https://github.com/bold-minds/mcp-ynab/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/bold-minds/mcp-ynab/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/bold-minds/mcp-ynab/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/bold-minds/mcp-ynab/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/bold-minds/mcp-ynab/releases/tag/v0.2.0
 [0.1.0]: https://github.com/bold-minds/mcp-ynab/releases/tag/v0.1.0
