@@ -46,7 +46,7 @@ body:
     attributes:
       label: Go version
       description: Output of `go version` (only if you built from source)
-      placeholder: "go1.25.2 linux/amd64"
+      placeholder: "go1.26.3 linux/amd64"
     validations:
       required: false
 

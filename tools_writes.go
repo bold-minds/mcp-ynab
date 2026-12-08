@@ -7,10 +7,13 @@
 //     and-braces; registerTools also gates at startup so handlers never
 //     run when the env var is unset.
 //  2. Required-field checks.
-//  3. checkAmountBound — $10K milliunit safety cap with echo-back override.
+//  3. checkAmountBound — $10K safety cap (10,000,000 milliunits) with
+//     echo-back override. Applies to create_transaction and to the
+//     budgeted delta in update_category_budgeted; update_transaction
+//     cannot change amounts.
 //  4. elicitConfirmation — asks the MCP client for per-call confirmation.
 //     Gracefully degrades to "env-gate-only" when the client does not
-//     support elicitation.
+//     support elicitation. approve_transaction skips this step.
 //  5. (Where applicable) fetch current state for the "before" snapshot.
 //  6. Issue the YNAB POST/PATCH/PUT.
 //  7. Return the entity + before/after snapshot. All error paths run

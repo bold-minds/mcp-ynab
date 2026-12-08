@@ -4,7 +4,7 @@ Thanks for your interest in contributing. This project is deliberately small and
 
 ## Ground rules
 
-1. **Write tools are gated behind `YNAB_ALLOW_WRITES=1`.** As of v0.2.0 (shipped 2026-04-04) the server supports create/update/approve transactions and update category budgeted, but **only** when the env var is set at startup — otherwise they are not registered and cannot be invoked. PRs that relax this gate or introduce new writes without confirmation elicitation will be closed.
+1. **Write tools are gated behind `YNAB_ALLOW_WRITES=1`.** The server supports create/update/approve transactions and update category budgeted, but **only** when the env var is set at startup — otherwise they are not registered and cannot be invoked. PRs that relax this gate or introduce new writes without confirmation elicitation will be closed.
 2. **No new dependencies without a compelling reason.** Every dep is an attack surface. The current set is intentionally minimal (MCP SDK, `golang.org/x/time/rate`, `go-keyring`, and their transitives). A PR adding a new direct dependency should explain in the description why a stdlib solution will not work.
 3. **Security-sensitive files require extra scrutiny.** `token.go`, `client.go`, and `errors.go` touch the credential handling path. Changes to these files should include a test that demonstrates the new behavior does not leak the token.
 4. **Never log or format the token directly.** The `Token.reveal()` method is called in exactly one place (setting the `Authorization` header). New callers are a security change that must be justified in the PR description.
@@ -18,7 +18,7 @@ Thanks for your interest in contributing. This project is deliberately small and
 
 Requirements:
 
-- Go 1.25 or newer (see `go.mod`)
+- Go 1.26 or newer (see `go.mod`)
 - `git`
 - (optional) `docker` — only needed to build/test the container image
 
@@ -39,6 +39,7 @@ go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
 All of the following must pass before a PR merges — CI enforces them.
 
 ```bash
+test -z "$(gofmt -l .)"          # formatting
 go vet ./...                     # static checks
 staticcheck ./...                # extra lints
 go test -race -cover ./...       # race-detected tests with coverage
@@ -91,6 +92,7 @@ Keep subject lines under 72 characters. Use the body for the why.
 
 The PR template will walk you through this, but the short form:
 
+- [ ] `gofmt -l .` lists nothing
 - [ ] `go vet ./...` passes
 - [ ] `staticcheck ./...` passes
 - [ ] `go test -race ./...` passes
