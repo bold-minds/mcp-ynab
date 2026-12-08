@@ -79,7 +79,7 @@ If any of these stops holding, the corresponding feature may misbehave silently.
 **Where relied on:**
 - `tools_writes.go:CreateTransaction` and `tools_writes.go:UpdateTransaction` — reject input memos longer than 200 characters.
 
-**Rationale:** The v0.2 brief specifies 200 as a deliberate limit. Shorter memos encourage focused annotation and prevent the LLM from dumping large context into memo fields. YNAB's 500 limit is the backstop.
+**Rationale:** 200 is a deliberate limit. Shorter memos encourage focused annotation and prevent the LLM from dumping large context into memo fields. YNAB's 500 limit is the backstop.
 
 **Failure mode if changed:** Users can still set memos up to 500 characters via the YNAB app; we just don't let our tool create/update with more than 200. Trivially fixable: bump the constant in `tools_writes.go`.
 
@@ -94,4 +94,4 @@ If any of these stops holding, the corresponding feature may misbehave silently.
 
 **Failure mode:** For plans in currencies with very different subunit scales (e.g., JPY where 1 million milliunits = ¥1,000), the cap maps to a different "dollar equivalent" than $10K. For JPY the cap is roughly ~$70 USD equivalent, which is tighter than intended but still fails-safe (users would hit the override more often).
 
-**Resolution path:** Make the cap currency-aware by fetching the plan's `currency_format.iso_code` at handler time and looking up a per-currency threshold. Not in v0.2 scope; deferred unless a non-USD user complains.
+**Resolution path:** Make the cap currency-aware by fetching the plan's `currency_format.iso_code` at handler time and looking up a per-currency threshold. Not implemented yet; listed in the README roadmap.

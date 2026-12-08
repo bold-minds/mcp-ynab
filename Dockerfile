@@ -10,11 +10,9 @@
 
 FROM golang:1.26-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS build
 WORKDIR /src
-# ca-certificates were installed here in an earlier iteration to let the
-# build stage fetch modules over HTTPS, but the golang:alpine base image
-# already ships them — the extra `apk add` was dead weight. The distroless
-# runtime stage below brings its own trust store. Review finding on dead
-# apk add.
+# No `apk add ca-certificates`: the golang:alpine base image already ships
+# them for module downloads, and the distroless runtime stage below brings
+# its own trust store.
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
