@@ -8,7 +8,7 @@
 # PinnedDependencies check passes and an upstream tag rewrite cannot silently
 # change our base image. Dependabot will track digest updates.
 
-FROM golang:1.25-alpine@sha256:8e02eb337d9e0ea459e041f1ee5eece41cbb61f1d83e7d883a3e2fb4862063fa AS build
+FROM golang:1.26-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS build
 WORKDIR /src
 # ca-certificates were installed here in an earlier iteration to let the
 # build stage fetch modules over HTTPS, but the golang:alpine base image
