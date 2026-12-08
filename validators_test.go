@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// TestValidateUUIDOrLookup is the boundary-validator unit test for the
-// broader UUID-validation review finding. It exercises the three
+// TestValidateUUIDOrLookup is the unit test for the tool-boundary
+// identifier validator. It exercises the three
 // dimensions of the function's contract:
 //
 //  1. Canonical UUIDs of either case pass.

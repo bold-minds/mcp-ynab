@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //
-// Tool handlers for the read-only YNAB endpoints this server exposes —
-// 8 primitives plus 5 task-shaped composition tools, with 4 write tools
-// registered conditionally when YNAB_ALLOW_WRITES=1.
+// Tool handlers for the YNAB endpoints this server exposes — 8 read
+// primitives plus 5 task-shaped composition tools, with 4 write tools
+// registered only when YNAB_ALLOW_WRITES=1.
 // Each handler is an exported method on *Client so it can be tested directly
 // without spinning up the full MCP server. registerTools wires them into an
 // mcp.Server via the generic mcp.AddTool, which automatically derives input
@@ -14,8 +14,9 @@
 // returned error into CallToolResult{IsError:true} — a tool-result error,
 // not a JSON-RPC protocol error — so the LLM can self-correct.
 //
-// All tools are marked ReadOnlyHint=true so conformant MCP clients know
-// they can run without user confirmation.
+// Read and task-shaped tools are marked ReadOnlyHint=true so conformant
+// MCP clients know they can run without user confirmation. Write tools
+// are marked ReadOnlyHint=false.
 
 package main
 
@@ -33,7 +34,7 @@ import (
 
 // validateISODate returns an error if s is not a valid YYYY-MM-DD date.
 // Used to reject bad inputs at the tool boundary so the caller sees a
-// clear MCP error rather than an opaque upstream 400. Review finding L5.
+// clear MCP error rather than an opaque upstream 400.
 func validateISODate(s string) error {
 	if _, err := time.Parse("2006-01-02", s); err != nil {
 		return errors.New("must be YYYY-MM-DD")
@@ -58,7 +59,7 @@ func validateISODate(s string) error {
 // defense-in-depth plus a UX improvement — an LLM that sends a typo'd
 // "plan-1" string gets a clean local error instead of an opaque
 // upstream 404, and rate-budget is preserved because the doomed request
-// never leaves the process. Review finding on broader UUID validation.
+// never leaves the process.
 //
 // UUID-version bits are NOT checked: YNAB does not document the version
 // it mints and some ids in the wild are not v4. The shape check is
@@ -109,7 +110,7 @@ func validateEntityID(field, s string) error {
 }
 
 // validateYNABMonth returns an error if s is not a valid YNAB month
-// argument (YYYY-MM-01 or the literal "current"). Review finding L6.
+// argument (YYYY-MM-01 or the literal "current").
 func validateYNABMonth(s string) error {
 	if s == "current" {
 		return nil
@@ -187,7 +188,7 @@ type ListCategoriesOutput struct {
 }
 
 // ListPayeesInput supports a case-insensitive substring filter so the LLM
-// can resolve "Chipotle" to a concrete payee_id without pulling the full
+// can resolve a payee name to a concrete payee_id without pulling the full
 // payee list on every call. For plans with hundreds of payees this is
 // meaningfully cheaper than always fetching everything.
 type ListPayeesInput struct {
@@ -216,7 +217,7 @@ func (c *Client) ListPlans(ctx context.Context, _ *mcp.CallToolRequest, _ ListPl
 		// Filter tombstoned plans so the LLM cannot ask the user to
 		// choose between "Household" and "Household (deleted)". Matches
 		// the tombstone-exclusion pattern used by ListAccounts and
-		// ListCategories. Review finding on ListPlans deleted filter.
+		// ListCategories.
 		if p.Deleted {
 			continue
 		}
@@ -344,12 +345,12 @@ func (c *Client) ListTransactions(ctx context.Context, _ *mcp.CallToolRequest, i
 		// unfiltered call once the cache has been populated.
 	default:
 		// First call (or a filtered endpoint that cannot delta-sync):
-		// bound the response with a 90-day default. Previously an omitted
-		// since_date fetched the entire plan server-side and then trimmed
-		// to `limit` in memory — on a multi-year plan this can pull tens
+		// bound the response with a 90-day default. Without it, an omitted
+		// since_date would fetch the entire plan server-side and then trim
+		// to `limit` in memory — on a multi-year plan that can pull tens
 		// of thousands of rows and OOM the caller. Callers that want the
 		// full history pass since_date explicitly (e.g. the start of the
-		// plan). Review finding H2.
+		// plan).
 		sinceDate = nowUTC().AddDate(0, 0, -90).Format("2006-01-02")
 	}
 
@@ -374,7 +375,6 @@ func (c *Client) ListTransactions(ctx context.Context, _ *mcp.CallToolRequest, i
 	// deterministic order across calls. An unstable sort would reshuffle
 	// same-day transactions between calls, producing a phantom "these
 	// rows changed" signal for a client diffing successive responses.
-	// Review finding on unstable sort.
 	sort.SliceStable(rawRows, func(i, j int) bool {
 		if rawRows[i].Date != rawRows[j].Date {
 			return rawRows[i].Date > rawRows[j].Date
@@ -419,7 +419,7 @@ type txnFetchOpts struct {
 //
 // YNAB supports the type filter ("uncategorized"/"unapproved") on all
 // four transaction endpoints (main, account-scoped, category-scoped,
-// payee-scoped) per the spec verified at v0.2 development time. Passing
+// payee-scoped) per the YNAB OpenAPI spec. Passing
 // txnType alongside a scope filter is a supported combination.
 //
 // Errors are returned raw; callers wrap with sanitizedErr before
@@ -523,10 +523,9 @@ func (c *Client) fetchTransactionsForAggregation(ctx context.Context, opts txnFe
 	if len(rows) > aggregationCeiling {
 		// Sort date-descending BEFORE truncating so the ceiling keeps the
 		// most-recent rows, not an arbitrary prefix of the YNAB response.
-		// The contract this function implies — "most recent N when the
-		// ceiling trips" — was silently fake before: the upstream order is
-		// unspecified, so aggregations were computed on an arbitrary
-		// subset. Review finding H3.
+		// The upstream order is unspecified, so without this sort the
+		// "most recent N when the ceiling trips" contract would not hold
+		// and aggregations would run on an arbitrary subset.
 		sort.Slice(rows, func(i, j int) bool {
 			return rows[i].Date > rows[j].Date
 		})
@@ -619,9 +618,8 @@ func (c *Client) ListScheduledTransactions(ctx context.Context, _ *mcp.CallToolR
 	// correctly as a string.
 	//
 	// Semantic: upcoming_days=N counts exactly N days INCLUDING today,
-	// so the cutoff is today + (N-1). Previously this used +N which
-	// gave (N+1) calendar days, inconsistent with YnabStatus's 7-day
-	// window. Review finding M8.
+	// so the cutoff is today + (N-1). Using +N would give (N+1)
+	// calendar days, inconsistent with YnabStatus's 7-day window.
 	var cutoff string
 	if in.UpcomingDays > 0 {
 		cutoff = nowUTC().AddDate(0, 0, in.UpcomingDays-1).Format("2006-01-02")
@@ -661,8 +659,7 @@ func (c *Client) ListPayees(ctx context.Context, _ *mcp.CallToolRequest, in List
 	// sides — same behavior as the Go stdlib `i` regexp flag. This is
 	// still imperfect for Turkish dotless-I and German ß, but matches
 	// the Go standard-library baseline and is what users expect from a
-	// "case-insensitive substring" contract. Review finding on payee
-	// search locale.
+	// "case-insensitive substring" contract.
 	needle := strings.ToLower(in.NameContains)
 	payees := make([]Payee, 0, len(wire.Data.Payees))
 	for _, p := range wire.Data.Payees {
@@ -675,9 +672,8 @@ func (c *Client) ListPayees(ctx context.Context, _ *mcp.CallToolRequest, in List
 		payees = append(payees, toPayee(p))
 	}
 	// Deterministic output: sort by name (matches ListAccounts/ListMonths).
-	// Prior revision returned payees in YNAB response order, which is
-	// insertion-order and leaks to the LLM as apparent instability across
-	// calls. Review finding on inconsistent determinism contract.
+	// YNAB response order is insertion order, which would look to the
+	// LLM like instability across calls.
 	sort.Slice(payees, func(i, j int) bool { return payees[i].Name < payees[j].Name })
 	return nil, ListPayeesOutput{Payees: payees}, nil
 }
@@ -692,7 +688,6 @@ func (c *Client) ListCategories(ctx context.Context, _ *mcp.CallToolRequest, in 
 		return nil, ListCategoriesOutput{}, sanitizedErr(err)
 	}
 	// Pre-size the slice based on a conservative sum across groups.
-	// Review finding L8.
 	total := 0
 	for _, g := range wire.Data.CategoryGroups {
 		total += len(g.Categories)
@@ -717,8 +712,7 @@ func (c *Client) ListCategories(ctx context.Context, _ *mcp.CallToolRequest, in 
 	}
 	// Deterministic output: sort by (group name, category name). Matches
 	// the ListAccounts / ListMonths determinism contract so the LLM sees
-	// a stable ordering across calls. Review finding on inconsistent
-	// determinism contract.
+	// a stable ordering across calls.
 	sort.Slice(categories, func(i, j int) bool {
 		if categories[i].GroupName != categories[j].GroupName {
 			return categories[i].GroupName < categories[j].GroupName
@@ -802,27 +796,27 @@ func registerTools(server *mcp.Server, c *Client) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "ynab_debt_snapshot",
 		Title:       "Debt snapshot with avalanche payoff projection",
-		Description: "Compute current debt account balances + simple monthly interest + avalanche payoff projection. APRs and minimum payments are passed as arguments by the caller (the skill owns this config, not the MCP). Optional extra_per_month_milliunits runs a second scenario showing how much faster the debt is paid off with additional monthly payment. Returns per-account snapshots and warnings for any account whose minimum payment is less than its monthly interest.",
+		Description: "Compute current debt account balances + simple monthly interest + avalanche payoff projection. APRs and minimum payments are passed as arguments by the caller (YNAB does not store them). Optional extra_per_month_milliunits runs a second scenario showing how much faster the debt is paid off with additional monthly payment. Returns per-account snapshots and warnings for any account whose minimum payment is less than its monthly interest.",
 		Annotations: readOnly,
 	}, c.YnabDebtSnapshot)
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "ynab_spending_check",
 		Title:       "Spending check against budget",
-		Description: "Did the user stay on plan? Sums net outflow across one or more categories over a date range, compares to a budget, and returns on_plan (bool), actual vs budget delta, and — when over — the full list of offending transactions sorted by size. Use excluded_payee_ids to carve out exceptions like 'Chipotle on date nights'. Use list_payees with name_contains first to resolve payee names to ids.",
+		Description: "Did the user stay on plan? Sums net outflow across one or more categories over a date range, compares to a budget, and returns on_plan (bool), actual vs budget delta, and — when over — the full list of offending transactions sorted by size. Use excluded_payee_ids to leave specific payees out of the sum. Use list_payees with name_contains first to resolve payee names to ids.",
 		Annotations: readOnly,
 	}, c.YnabSpendingCheck)
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "ynab_waterfall_assignment",
 		Title:       "Waterfall assignment (advisory, no writes)",
-		Description: "Walk a priority waterfall to propose per-category allocations for an incoming amount. Advisory ONLY — issues no writes to YNAB; the LLM presents the output and, if approved, calls update_category_budgeted separately. Each tier contains a list of categories with explicit need_milliunits the skill has computed. Respects stop_if_unfunded per tier.",
+		Description: "Walk a priority waterfall to propose per-category allocations for an incoming amount. Advisory ONLY — issues no writes to YNAB; the LLM presents the output and, if approved, calls update_category_budgeted separately. Each tier contains a list of categories with explicit need_milliunits the caller supplies. Respects stop_if_unfunded per tier.",
 		Annotations: readOnly,
 	}, c.YnabWaterfallAssignment)
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "ynab_status",
-		Title:       "YNAB Sunday ritual dashboard",
+		Title:       "YNAB weekly dashboard",
 		Description: "Dashboard snapshot in one call: Ready-to-Assign, overspent categories (with credit card payment categories excluded), debt accounts (enriched with APR and monthly interest when debt_account_config is provided), liquid accounts (checking + savings + cash), days-since-last-reconciled per on-budget account, unapproved transaction count, and next-7-days scheduled transaction cash flow with recurrence expansion.",
 		Annotations: readOnly,
 	}, c.YnabStatus)
@@ -846,7 +840,7 @@ func registerTools(server *mcp.Server, c *Client) {
 		// conformant orchestrator never silently retries on transient
 		// errors. The import_id field in the input schema is how callers
 		// opt into idempotent-on-retry semantics — it is guidance to the
-		// caller, not a global property of the tool. Review finding H1.
+		// caller, not a global property of the tool.
 		createTxnIdempotent := false
 		createTxnMutating := &mcp.ToolAnnotations{
 			ReadOnlyHint:    false,
@@ -869,7 +863,7 @@ func registerTools(server *mcp.Server, c *Client) {
 		mcp.AddTool(server, &mcp.Tool{
 			Name:        "update_category_budgeted",
 			Title:       "Update category assigned amount",
-			Description: "Change the assigned (budgeted) amount on a single category for a single plan month. Primitive for Rule 3 money moves during the Sunday ritual. Requires YNAB_ALLOW_WRITES=1. Asks the MCP client to confirm before executing, showing the before/after delta. Returns before and after snapshots of budgeted and balance.",
+			Description: "Change the assigned amount on one category for one plan month, e.g. to move money between categories. Requires YNAB_ALLOW_WRITES=1. Asks the MCP client to confirm before executing, showing the before/after delta. Returns before and after snapshots of budgeted and balance.",
 			Annotations: mutatingBudget,
 		}, c.UpdateCategoryBudgeted)
 
@@ -881,13 +875,13 @@ func registerTools(server *mcp.Server, c *Client) {
 		}, c.UpdateTransaction)
 
 		// approve_transaction deliberately skips elicitation (see its doc
-		// comment in tools_writes.go) to support batch pending-cleanup
-		// workflows. Mark idempotent — approving an already-approved
+		// comment in tools_writes.go) so a batch of imported transactions
+		// can be approved without a prompt per transaction. Mark idempotent — approving an already-approved
 		// transaction is a no-op at YNAB's end.
 		mcp.AddTool(server, &mcp.Tool{
 			Name:        "approve_transaction",
 			Title:       "Approve transaction",
-			Description: "Mark an existing transaction as approved. Convenience wrapper over update_transaction. Does NOT prompt for per-call confirmation (unlike other write tools) to support batch daily-cleanup workflows — the YNAB_ALLOW_WRITES=1 env var remains the primary defense. Returns before/after snapshot of the approved field.",
+			Description: "Mark an existing transaction as approved. Convenience wrapper over update_transaction. Does NOT prompt for per-call confirmation (unlike other write tools) so a batch of imported transactions can be approved in one pass — the YNAB_ALLOW_WRITES=1 env var remains the primary defense. Returns before/after snapshot of the approved field.",
 			Annotations: mutatingBudget,
 		}, c.ApproveTransaction)
 	}
@@ -900,8 +894,7 @@ func registerTools(server *mcp.Server, c *Client) {
 //
 // The returned error preserves the underlying error via Unwrap so downstream
 // errors.Is checks (e.g. for context.Canceled / context.DeadlineExceeded)
-// continue to work even though Error() returns the scrubbed string. Review
-// finding H1.
+// continue to work even though Error() returns the scrubbed string.
 func sanitizedErr(err error) error {
 	return sanitizedErrWith(err)
 }
@@ -911,7 +904,8 @@ func sanitizedErr(err error) error {
 // path handlers to strip caller-supplied content (memos, payee names)
 // that a compromised or pathological downstream transport could echo
 // into an error message. Empty strings in the variadic list are
-// ignored. Review nit / client_test.go leak enforcement.
+// ignored. client_test.go asserts that write-path errors never echo the
+// submitted memo.
 func sanitizedErrWith(err error, redactValues ...string) error {
 	if err == nil {
 		return nil

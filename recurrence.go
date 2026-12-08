@@ -162,15 +162,14 @@ func advanceByFrequency(t time.Time, frequency string) time.Time {
 // isKnownFrequency reports whether freq is in the canonical YNAB
 // frequency enum. Backed by a map for O(1) lookup — the slice form is
 // preserved separately for tests that need a deterministic iteration
-// order over all enum values. Review nit.
+// order over all enum values.
 func isKnownFrequency(freq string) bool {
 	_, ok := knownFrequencySet[freq]
 	return ok
 }
 
 // knownFrequencies is the complete set of YNAB scheduled-transaction
-// frequency enum values as of the YNAB OpenAPI spec verified at v0.2
-// development time. Any change to this list requires a matching update
+// frequency enum values in the YNAB OpenAPI spec. Any change to this list requires a matching update
 // to advanceByFrequency, knownFrequencySet below, AND the enum coverage
 // test.
 var knownFrequencies = []string{
@@ -208,7 +207,7 @@ var knownFrequencySet = func() map[string]struct{} {
 // 06:00 next-day UTC and the scheduled-transactions window would shift
 // by a day. The conversion was invisible to the test suite because every
 // existing caller passes UTC times, but the bug waited for the first
-// non-UTC caller to surface. Review finding H7.
+// non-UTC caller to surface.
 //
 // Callers that want cross-timezone normalization should convert to a
 // single Location (e.g. UTC) BEFORE calling dateOnly, making the choice
@@ -223,7 +222,7 @@ func dateOnly(t time.Time) time.Time {
 // calendar day before subtracting avoids the Hours()/24 off-by-one that
 // fires when two timestamps straddle a day boundary by less than 24h but
 // land on different dates. Used for days_since_last_reconciled and any
-// similar "how many days elapsed" display. Review finding M16.
+// similar "how many days elapsed" display.
 func daysBetween(from, to time.Time) int {
 	d1 := dateOnly(from)
 	d2 := dateOnly(to)

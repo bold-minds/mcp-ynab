@@ -8,7 +8,6 @@
 // The clock function is stored in an atomic.Value so concurrent callers
 // are race-safe under -race — a future test author who forgets the
 // non-parallel constraint won't corrupt state or trip the race detector.
-// Review finding L4.
 //
 // Usage pattern in tests:
 //

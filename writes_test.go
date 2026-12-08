@@ -17,7 +17,7 @@ func TestWriteAllowed_OnlyExactlyOneEnables(t *testing.T) {
 	// process-global state.
 	//
 	// Slice (not map) so failure output iteration order is stable across
-	// runs. Review nit.
+	// runs.
 	cases := []struct {
 		in   string
 		want bool
@@ -217,8 +217,8 @@ func TestDoJSONWithBody_PATCHWorksSameAsPOST(t *testing.T) {
 	}
 }
 
-// TestDoJSONWithBody_ErrorDoesNotLeakSubmittedBody verifies the critical
-// security property from the brief: if the server returns an error response
+// TestDoJSONWithBody_ErrorDoesNotLeakSubmittedBody verifies a security
+// property of the write path: if the server returns an error response
 // that echoes the submitted body (e.g. a 400 with the offending memo in the
 // detail field), our returned error does NOT contain the original payload
 // or any user-submitted memo string.
@@ -249,7 +249,7 @@ func TestDoJSONWithBody_ErrorDoesNotLeakSubmittedBody(t *testing.T) {
 	if !strings.Contains(msg, "http 400") || !strings.Contains(msg, "validation_error") {
 		t.Errorf("error should include status and name, got %q", msg)
 	}
-	// Critical invariant (review finding L3): the submitted memo MUST NOT
+	// Critical invariant: the submitted memo MUST NOT
 	// appear in the error surface. apiError drops YNAB's error.detail
 	// field entirely because it can echo caller-supplied input.
 	if strings.Contains(msg, secretMemo) {

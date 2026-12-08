@@ -16,7 +16,7 @@
 //  7. Return the entity + before/after snapshot. All error paths run
 //     through sanitizedErr at the tool boundary.
 //
-// The skill layer is responsible for persisting an audit trail from the
+// The caller is responsible for persisting an audit trail from the
 // response; the MCP server itself writes no logs to disk.
 
 package main
@@ -70,7 +70,7 @@ type CreateTransactionInput struct {
 
 // CreateTransactionOutput is the response shape for create_transaction.
 // Before is always null for a create (no prior state); After carries the
-// account balance snapshot after the insert so the skill can render a
+// account balance snapshot after the insert so the caller can render a
 // diff and persist an audit entry.
 type CreateTransactionOutput struct {
 	Transaction Transaction `json:"transaction"`
@@ -79,7 +79,7 @@ type CreateTransactionOutput struct {
 	// than `any` or a dedicated sentinel so the field's presence in the
 	// response is unambiguous to JSON-schema-aware clients: present,
 	// null, and typed. If you're wondering why this isn't just omitted:
-	// the skill's audit log writer reads it explicitly to confirm it's
+	// a caller writing an audit log can read it explicitly to confirm it's
 	// handling a create vs an update, and absence would be indistinguishable
 	// from "before snapshot failed to fetch".
 	Before *struct{} `json:"before"`
@@ -89,8 +89,8 @@ type CreateTransactionOutput struct {
 	After *Money `json:"after,omitempty"`
 }
 
-// UpdateCategoryBudgetedInput is the primitive for Rule 3 money moves during
-// the Sunday ritual. Only the `budgeted` (assigned) amount is mutable via
+// UpdateCategoryBudgetedInput is the primitive for moving money between
+// categories. Only the `budgeted` (assigned) amount is mutable via
 // YNAB's API for month-categories.
 type UpdateCategoryBudgetedInput struct {
 	PlanID                string `json:"plan_id" jsonschema:"YNAB plan id (UUID), or 'last-used' / 'default'"`
@@ -103,7 +103,7 @@ type UpdateCategoryBudgetedInput struct {
 
 // UpdateCategoryBudgetedOutput returns the post-update category plus
 // before/after CategorySnapshot values so the caller can compute the
-// exact delta applied to Rule 3 money moves.
+// exact delta applied.
 type UpdateCategoryBudgetedOutput struct {
 	Category Category         `json:"category"`
 	Before   CategorySnapshot `json:"before"`
@@ -111,7 +111,8 @@ type UpdateCategoryBudgetedOutput struct {
 }
 
 // CategorySnapshot is a lean before/after view of the two fields that matter
-// for Rule 3: assigned amount and available balance.
+// when moving money between categories: assigned amount and available
+// balance.
 type CategorySnapshot struct {
 	Budgeted Money `json:"budgeted"`
 	Balance  Money `json:"balance"`
@@ -199,7 +200,7 @@ type wireNewTransaction struct {
 // and may leave .data.transaction zero-valued. We decode both fields so
 // the handler can detect the dedup case and surface it explicitly rather
 // than returning a zero-value Transaction with ID="" masquerading as
-// success. Review finding H2.
+// success.
 type wireSaveTransactionsResponse struct {
 	Data struct {
 		Transaction        wireTransaction   `json:"transaction"`
@@ -299,8 +300,7 @@ func (c *Client) CreateTransaction(ctx context.Context, req *mcp.CallToolRequest
 		return nil, CreateTransactionOutput{}, errors.New("one of payee_name or payee_id is required")
 	}
 	// Memo length measured in runes, not bytes — so a multi-byte CJK or
-	// emoji memo is accepted up to 200 user-visible characters. Review
-	// finding on memo length byte-vs-rune.
+	// emoji memo is accepted up to 200 user-visible characters.
 	if in.Memo != "" && utf8.RuneCountInString(in.Memo) > 200 {
 		return nil, CreateTransactionOutput{}, errors.New("memo must be at most 200 characters")
 	}
@@ -310,7 +310,7 @@ func (c *Client) CreateTransaction(ctx context.Context, req *mcp.CallToolRequest
 	// Validate date if supplied; fall-through defaults to today (UTC)
 	// below. Catches LLM-generated strings like "yesterday" or
 	// "2026-13-01" at the boundary instead of YNAB returning an opaque
-	// http 400. Review finding H3.
+	// http 400.
 	if in.Date != "" {
 		if err := validateISODate(in.Date); err != nil {
 			return nil, CreateTransactionOutput{}, errors.New("date " + err.Error())
@@ -319,7 +319,7 @@ func (c *Client) CreateTransaction(ctx context.Context, req *mcp.CallToolRequest
 	// Validate cleared enum if caller supplied it. YNAB's API accepts only
 	// these three values; pre-validating here gives a clear error instead
 	// of a generic upstream 400. Matches the equivalent check in
-	// UpdateTransaction. Review finding H3.
+	// UpdateTransaction.
 	if in.Cleared != "" {
 		switch in.Cleared {
 		case "cleared", "uncleared", "reconciled":
@@ -328,7 +328,7 @@ func (c *Client) CreateTransaction(ctx context.Context, req *mcp.CallToolRequest
 		}
 	}
 	// Mutually-exclusive payee fields: allowing both creates undocumented
-	// precedence semantics at YNAB. Review finding M5.
+	// precedence semantics at YNAB.
 	if in.PayeeID != "" && in.PayeeName != "" {
 		return nil, CreateTransactionOutput{}, errors.New("at most one of payee_id or payee_name may be set")
 	}
@@ -340,7 +340,7 @@ func (c *Client) CreateTransaction(ctx context.Context, req *mcp.CallToolRequest
 	// a human-readable name instead of an opaque UUID. The user has to
 	// be able to eyeball "is this the right account?" during
 	// confirmation. If the account fetch fails (network error, wrong
-	// id), fall back to the id and let the user decide. Review finding M9.
+	// id), fall back to the id and let the user decide.
 	acctPath := "/plans/" + url.PathEscape(in.PlanID) + "/accounts/" + url.PathEscape(in.AccountID)
 	var preAcctWire wireSingleAccountResponse
 	accountLabel := in.AccountID
@@ -383,7 +383,7 @@ func (c *Client) CreateTransaction(ctx context.Context, req *mcp.CallToolRequest
 			Amount:    in.AmountMilliunits,
 			// Cleared is a *string so the defaulted value is always
 			// present in the POST body even if future code removes the
-			// "uncleared" default above. Review finding H4.
+			// "uncleared" default above.
 			Cleared:  &cleared,
 			Approved: approved,
 		},
@@ -422,8 +422,7 @@ func (c *Client) CreateTransaction(ctx context.Context, req *mcp.CallToolRequest
 	// .data.transactions (bulk-shape response). On the import_id retry
 	// path, .data.transaction is zero-valued and .data.duplicate_import_ids
 	// carries the original id. We MUST NOT return a zero-value
-	// Transaction{} — that would look like success with ID="". Review
-	// finding H2.
+	// Transaction{} — that would look like success with ID="".
 	txn := wire.Data.Transaction
 	if txn.ID == "" && len(wire.Data.Transactions) > 0 {
 		txn = wire.Data.Transactions[0]
@@ -458,9 +457,9 @@ func (c *Client) CreateTransaction(ctx context.Context, req *mcp.CallToolRequest
 }
 
 // UpdateCategoryBudgeted changes the assigned (budgeted) amount for a
-// single category in a single month. The primitive for Sunday-ritual
-// Rule 3 money moves. Returns before/after snapshots of budgeted and
-// balance so the skill can render a diff and log an audit entry.
+// single category in a single month. The primitive for moving money
+// between categories. Returns before/after snapshots of budgeted and
+// balance so the caller can render a diff and log an audit entry.
 func (c *Client) UpdateCategoryBudgeted(ctx context.Context, req *mcp.CallToolRequest, in UpdateCategoryBudgetedInput) (*mcp.CallToolResult, UpdateCategoryBudgetedOutput, error) {
 	if err := requireWriteAllowed(); err != nil {
 		return nil, UpdateCategoryBudgetedOutput{}, sanitizedErr(err)
@@ -481,7 +480,7 @@ func (c *Client) UpdateCategoryBudgeted(ctx context.Context, req *mcp.CallToolRe
 	// YNAB's PATCH month-category docs enumerate only ISO dates in the
 	// URL path — "current" is a GET convenience only. Resolve to a
 	// concrete YYYY-MM-01 before building the URL so PATCH gets a
-	// documented value. Review finding H4.
+	// documented value.
 	if month == "current" {
 		month = nowUTC().Format("2006-01") + "-01"
 	}
@@ -506,14 +505,14 @@ func (c *Client) UpdateCategoryBudgeted(ctx context.Context, req *mcp.CallToolRe
 	// sees the exact delta. The category note is omitted from the
 	// confirmation summary — notes can contain sensitive or long text
 	// and would otherwise land in elicitation logs. The user can verify
-	// the category by its name alone. Review finding M10.
+	// the category by its name alone.
 	delta := in.NewBudgetedMilliunits - beforeWire.Data.Category.Budgeted
 
 	// Safety cap guards the DELTA, not the target value. Moving $50K
 	// between categories can leave both new totals under the $10K target
 	// threshold while still shifting $50K of money around — so we must
 	// gate on |new - before|. Computed after the before-snapshot fetch
-	// because delta depends on YNAB's actual state. Review finding H1.
+	// because delta depends on YNAB's actual state.
 	if err := checkAmountBound(delta, in.AmountOverrideMilliunits); err != nil {
 		return nil, UpdateCategoryBudgetedOutput{}, sanitizedErr(err)
 	}
@@ -522,9 +521,7 @@ func (c *Client) UpdateCategoryBudgeted(ctx context.Context, req *mcp.CallToolRe
 	// is being mutated. The category name is truncated to guard against
 	// a plan-import that created a multi-kilobyte category name — the
 	// elicitation prompt is rendered verbatim by the MCP client and an
-	// unbounded name would mangle the UI. Review finding on
-	// UpdateCategoryBudgeted elicitation missing plan_id/month and on
-	// unbounded display strings in prompts.
+	// unbounded name would mangle the UI.
 	msg := fmt.Sprintf(
 		"Update YNAB category budgeted in plan %s, month %s: %q from %s to %s (change: %s)",
 		in.PlanID,
@@ -587,7 +584,7 @@ func (c *Client) UpdateTransaction(ctx context.Context, req *mcp.CallToolRequest
 
 	// UUID shape checks on the optional scope-changing fields. PayeeName
 	// is a free-form string and is NOT validated here — only id fields
-	// are. Review finding on broader UUID validation.
+	// are.
 	if in.CategoryID != nil {
 		if err := validateEntityID("category_id", *in.CategoryID); err != nil {
 			return nil, UpdateTransactionOutput{}, err
@@ -602,8 +599,7 @@ func (c *Client) UpdateTransaction(ctx context.Context, req *mcp.CallToolRequest
 	// Length checks operate on runes, not bytes. The docs and the error
 	// message both say "200 characters" and "500 characters"; a
 	// byte-based len() would reject a legitimate CJK/emoji memo at ~67
-	// runes while the limit says 200. Review finding on memo length
-	// byte-vs-rune.
+	// runes while the limit says 200.
 	if in.PayeeName != nil && utf8.RuneCountInString(*in.PayeeName) > 200 {
 		return nil, UpdateTransactionOutput{}, errors.New("payee_name must be at most 200 characters")
 	}
@@ -632,8 +628,8 @@ func (c *Client) UpdateTransaction(ctx context.Context, req *mcp.CallToolRequest
 // wrapper over UpdateTransaction with only the approved field populated.
 //
 // Unlike UpdateTransaction, approve_transaction does NOT elicit per-call
-// confirmation: its use case is batch "daily pending cleanup" where a skill
-// invokes it many times in a loop, and prompting on every call would break
+// confirmation: its use case is batch approval of imported transactions,
+// where a caller invokes it many times in a loop, and prompting on every call would break
 // the batch workflow. The YNAB_ALLOW_WRITES env-var gate remains the
 // primary defense. Approval is a low-stakes operation compared to the
 // other write tools — it does not change amounts, categories, or payees.
@@ -666,10 +662,7 @@ func (c *Client) doUpdateTransaction(ctx context.Context, req *mcp.CallToolReque
 	// error surface (a pathological proxy reflecting the request body,
 	// YNAB validation-error.detail containing the memo, etc.). Passed to
 	// sanitizedErrWith on every error path in this handler so the memo
-	// and payee_name scrub symmetrically with CreateTransaction — the
-	// prior asymmetry meant UpdateTransaction leaked memos while
-	// CreateTransaction scrubbed them. Review finding on sanitizedErrWith
-	// asymmetry.
+	// and payee_name scrub symmetrically with CreateTransaction.
 	redactMemo := deref(in.Memo)
 	redactPayee := deref(in.PayeeName)
 
@@ -684,7 +677,7 @@ func (c *Client) doUpdateTransaction(ctx context.Context, req *mcp.CallToolReque
 	// PATCH that changes nothing, and audit the non-change — all noise.
 	// A deleted-transaction update would trigger a confusing YNAB 400
 	// and leave the audit trail implying the tool tried to modify a
-	// tombstone. Review finding on no-op / deleted-tx short-circuit.
+	// tombstone.
 	if beforeWire.Data.Transaction.Deleted {
 		return nil, UpdateTransactionOutput{}, errors.New("transaction is deleted; cannot update a tombstoned transaction")
 	}
@@ -794,15 +787,14 @@ func buildTransactionSnapshotAfter(after wireTransaction, in UpdateTransactionIn
 // tool takes IDs, not names. Rendering the new value as "Groceries →
 // a1b2c3..." would look misleading, so we label it explicitly as
 // "(new id=...)" to set the user's expectation that they are verifying
-// an ID change, not a name change. Review finding M2.
+// an ID change, not a name change.
 func buildUpdateTransactionElicitMessage(before wireTransaction, in UpdateTransactionInput) string {
 	// Display caps. Memos can legally reach 500 chars and payee names can
 	// be arbitrarily long on plans imported from other tools; embedding
 	// them verbatim would balloon the elicitation prompt the MCP client
 	// renders. Truncate to 80 chars per field with an ellipsis suffix so
 	// the prompt stays compact while preserving enough text for the user
-	// to verify what they are confirming. Review finding on unbounded
-	// elicitation strings.
+	// to verify what they are confirming.
 	const shortMax = 80
 	const memoMax = 120
 	var changes []string
@@ -873,8 +865,7 @@ func formatSignedMoney(milliunits int64) string {
 // update request already matches the current YNAB value. When true, the
 // tool short-circuits before prompting, issuing the PUT, or writing an
 // audit entry — an otherwise wasted round-trip that would also pollute
-// the audit log with a zero-delta record. Review finding on
-// doUpdateTransaction no-op short-circuit.
+// the audit log with a zero-delta record.
 func isUpdateNoOp(before wireTransaction, in UpdateTransactionInput) bool {
 	if in.CategoryID != nil && deref(before.CategoryID) != *in.CategoryID {
 		return false

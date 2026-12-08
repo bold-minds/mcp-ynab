@@ -55,7 +55,7 @@ func (t Token) Format(f fmt.State, _ rune) {
 // Uses json.Marshal to produce a properly-quoted string rather than
 // hand-concatenating; the result is identical for the current placeholder
 // but survives any future change to redactedPlaceholder that includes a
-// quote or backslash. Review nit.
+// quote or backslash.
 func (t Token) MarshalJSON() ([]byte, error) {
 	return json.Marshal(redactedPlaceholder)
 }

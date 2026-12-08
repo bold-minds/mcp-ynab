@@ -648,7 +648,6 @@ func TestListScheduledTransactions_Success(t *testing.T) {
 func TestListScheduledTransactions_UpcomingDaysFilter(t *testing.T) {
 	// Clock override is atomic-safe; don't t.Parallel() the leaf so the
 	// asserted cutoff value stays deterministic for this test's body.
-	// Review findings M8 and L4.
 	frozen := time.Date(2026, 4, 14, 12, 0, 0, 0, time.UTC)
 	setNowUTC(func() time.Time { return frozen })
 	t.Cleanup(resetNowUTC)
@@ -708,5 +707,17 @@ func TestListCategories_IncludeHidden(t *testing.T) {
 	}
 	if len(out.Categories) != 2 {
 		t.Errorf("expected 2, got %d", len(out.Categories))
+	}
+}
+
+// TestServerTitle_ReflectsWriteGate checks that the title reported to MCP
+// clients never says "read-only" when write tools are registered.
+func TestServerTitle_ReflectsWriteGate(t *testing.T) {
+	t.Parallel()
+	if got := serverTitle(false); got != "YNAB (read-only)" {
+		t.Errorf("serverTitle(false) = %q, want %q", got, "YNAB (read-only)")
+	}
+	if got := serverTitle(true); got != "YNAB (writes enabled)" {
+		t.Errorf("serverTitle(true) = %q, want %q", got, "YNAB (writes enabled)")
 	}
 }

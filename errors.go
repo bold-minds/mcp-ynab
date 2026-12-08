@@ -34,13 +34,12 @@ type ynabErrorBody struct {
 // but nothing in this regex depends on the YNAB format). Being too strict
 // would risk missing a token from a future YNAB encoding change; being
 // broad only costs false positives on non-token strings, which is
-// harmless (we'd just over-scrub). Review finding L7.
+// harmless (we'd just over-scrub).
 var bearerRe = regexp.MustCompile(`(?i)bearer\s+[A-Za-z0-9._\-~+/=]+`)
 
 // authHeaderRe matches a full Authorization header line (defense-in-depth).
 // Uses [^\n]+ (not \S+) so multi-token values like "Authorization: Bearer sk-abc"
 // are fully redacted, not just the first whitespace-separated token.
-// Review finding M13.
 var authHeaderRe = regexp.MustCompile(`(?i)authorization:[^\n]+`)
 
 // sanitize returns s with any bearer-token or Authorization-header pattern
@@ -63,11 +62,10 @@ func sanitize(s string) string {
 // fields — including anything the user considers private — back through
 // the error surface. The error.name field (short opaque identifier like
 // "not_found", "unauthorized", "validation_error") gives the LLM enough
-// to act on without the leak vector. Review finding L3.
+// to act on without the leak vector.
 //
 // Both the status and the Name field are passed through sanitize() in
 // case a proxied/compromised upstream embeds a token-shaped value there.
-// Review finding H2.
 //
 // apiError never returns nil; if the body cannot be parsed as a YNAB error
 // envelope, it still returns a status-only error.
@@ -76,8 +74,7 @@ func apiError(resp *http.Response) error {
 	// Lenient decode — YNAB may add fields to its error envelope in the
 	// future, and we do NOT want schema drift to degrade a
 	// "validation_error" into an opaque "http 422" (the LLM relies on
-	// the name field for self-correction). Strict decoding was tried in
-	// an earlier pass and reverted per review finding M2.
+	// the name field for self-correction), so strict decoding is not used.
 	var parsed ynabErrorBody
 	parseErr := json.Unmarshal(body, &parsed)
 	var nameSuffix string
@@ -91,8 +88,7 @@ func apiError(resp *http.Response) error {
 	// produced noisy "ynab: http 404: not_found: ynab: http 404"
 	// repetition. Build a distinct sentinel-wrapper here (fmt.Errorf
 	// with `%w` only) so the error chain still supports errors.Is but
-	// the formatted message reads cleanly. Review finding on errYNABNotFound
-	// wrap dedup.
+	// the formatted message reads cleanly.
 	if resp.StatusCode == http.StatusNotFound {
 		return &notFoundError{msg: msg}
 	}
@@ -117,7 +113,7 @@ var errHostLocked = errors.New("ynab: request blocked: non-YNAB host")
 // errYNABNotFound is returned by apiError when YNAB responds with HTTP 404.
 // Exposed as a sentinel so composition tools (YnabWeeklyCheckin, etc.)
 // can distinguish "no prior month exists yet" (harmless) from any other
-// upstream failure. Review finding M5.
+// upstream failure.
 var errYNABNotFound = errors.New("ynab: http 404")
 
 // isNotFound reports whether err (or any wrapped error in its chain)
