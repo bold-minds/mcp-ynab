@@ -135,13 +135,13 @@ func TestCheckAmountBound_OverThresholdRejectedWithMismatchedOverride(t *testing
 	t.Parallel()
 	amount := int64(50_000_000)
 	mismatches := []int64{
-		0,             // default
-		-50_000_000,   // sign flip — same magnitude, still rejected
-		50_000_001,    // off by one
-		amount - 1,    // close but wrong
-		amount + 1,    // close but wrong
-		amount / 2,    // half — wrong
-		-amount,       // negation
+		0,           // default
+		-50_000_000, // sign flip — same magnitude, still rejected
+		50_000_001,  // off by one
+		amount - 1,  // close but wrong
+		amount + 1,  // close but wrong
+		amount / 2,  // half — wrong
+		-amount,     // negation
 	}
 	for _, override := range mismatches {
 		err := checkAmountBound(amount, override)

@@ -49,9 +49,9 @@ import (
 //   - import_id is optional; YNAB dedupes server-side on it
 //   - amount_override_milliunits gates the $10K cap (see checkAmountBound)
 type CreateTransactionInput struct {
-	PlanID    string `json:"plan_id" jsonschema:"YNAB plan id (UUID), or 'last-used' / 'default'"`
-	AccountID string `json:"account_id" jsonschema:"account to record the transaction against"`
-	AmountMilliunits int64 `json:"amount_milliunits" jsonschema:"signed amount in milliunits; negative for outflow, positive for inflow"`
+	PlanID           string `json:"plan_id" jsonschema:"YNAB plan id (UUID), or 'last-used' / 'default'"`
+	AccountID        string `json:"account_id" jsonschema:"account to record the transaction against"`
+	AmountMilliunits int64  `json:"amount_milliunits" jsonschema:"signed amount in milliunits; negative for outflow, positive for inflow"`
 
 	PayeeName  string `json:"payee_name,omitempty" jsonschema:"payee name; one of payee_name or payee_id is required. New payees are created automatically if the name does not match an existing payee."`
 	PayeeID    string `json:"payee_id,omitempty" jsonschema:"payee id (UUID); one of payee_name or payee_id is required"`
@@ -59,11 +59,11 @@ type CreateTransactionInput struct {
 	// Memo is capped at 200 characters on create — this is a project
 	// policy (not YNAB's limit, which is 500). Create-time memos should
 	// be short descriptive strings; longer context belongs on update.
-	Memo       string `json:"memo,omitempty" jsonschema:"freeform memo, max 200 characters (project policy; YNAB's server limit is 500)"`
-	Date       string `json:"date,omitempty" jsonschema:"ISO date (YYYY-MM-DD); defaults to today (UTC) if omitted"`
-	Cleared    string `json:"cleared,omitempty" jsonschema:"cleared|uncleared|reconciled; defaults to 'uncleared'"`
-	Approved   *bool  `json:"approved,omitempty" jsonschema:"defaults to true; pass false to leave the transaction unapproved"`
-	ImportID   string `json:"import_id,omitempty" jsonschema:"optional idempotency key; YNAB dedupes on this. Max 36 characters."`
+	Memo     string `json:"memo,omitempty" jsonschema:"freeform memo, max 200 characters (project policy; YNAB's server limit is 500)"`
+	Date     string `json:"date,omitempty" jsonschema:"ISO date (YYYY-MM-DD); defaults to today (UTC) if omitted"`
+	Cleared  string `json:"cleared,omitempty" jsonschema:"cleared|uncleared|reconciled; defaults to 'uncleared'"`
+	Approved *bool  `json:"approved,omitempty" jsonschema:"defaults to true; pass false to leave the transaction unapproved"`
+	ImportID string `json:"import_id,omitempty" jsonschema:"optional idempotency key; YNAB dedupes on this. Max 36 characters."`
 
 	AmountOverrideMilliunits int64 `json:"amount_override_milliunits,omitempty" jsonschema:"if |amount_milliunits| exceeds the $10K safety threshold, set this to the same value as amount_milliunits to acknowledge the large transaction"`
 }
@@ -93,10 +93,10 @@ type CreateTransactionOutput struct {
 // the Sunday ritual. Only the `budgeted` (assigned) amount is mutable via
 // YNAB's API for month-categories.
 type UpdateCategoryBudgetedInput struct {
-	PlanID     string `json:"plan_id" jsonschema:"YNAB plan id (UUID), or 'last-used' / 'default'"`
-	Month      string `json:"month" jsonschema:"ISO month (YYYY-MM-01) or 'current' for the current calendar month (UTC)"`
-	CategoryID string `json:"category_id" jsonschema:"category id (UUID)"`
-	NewBudgetedMilliunits int64 `json:"new_budgeted_milliunits" jsonschema:"the new assigned amount for the category in milliunits; replaces the current value"`
+	PlanID                string `json:"plan_id" jsonschema:"YNAB plan id (UUID), or 'last-used' / 'default'"`
+	Month                 string `json:"month" jsonschema:"ISO month (YYYY-MM-01) or 'current' for the current calendar month (UTC)"`
+	CategoryID            string `json:"category_id" jsonschema:"category id (UUID)"`
+	NewBudgetedMilliunits int64  `json:"new_budgeted_milliunits" jsonschema:"the new assigned amount for the category in milliunits; replaces the current value"`
 
 	AmountOverrideMilliunits int64 `json:"amount_override_milliunits,omitempty" jsonschema:"if |new_budgeted_milliunits| exceeds the $10K safety threshold, set this to the same value to acknowledge"`
 }
@@ -202,10 +202,10 @@ type wireNewTransaction struct {
 // success. Review finding H2.
 type wireSaveTransactionsResponse struct {
 	Data struct {
-		Transaction        wireTransaction `json:"transaction"`
+		Transaction        wireTransaction   `json:"transaction"`
 		Transactions       []wireTransaction `json:"transactions"`
-		TransactionIDs     []string        `json:"transaction_ids"`
-		DuplicateImportIDs []string        `json:"duplicate_import_ids"`
+		TransactionIDs     []string          `json:"transaction_ids"`
+		DuplicateImportIDs []string          `json:"duplicate_import_ids"`
 	} `json:"data"`
 }
 

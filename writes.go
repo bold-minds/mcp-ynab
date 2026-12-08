@@ -116,11 +116,11 @@ func checkAmountBound(amount, override int64) error {
 //  2. Call req.Session.Elicit(...).
 //  3. If elicit returns an error:
 //     - context.Canceled or context.DeadlineExceeded: the CALLER's context
-//       was cancelled; abort the write (the user hung up or we timed out).
+//     was cancelled; abort the write (the user hung up or we timed out).
 //     - any other error: treat as "client does not support elicitation",
-//       log to stderr, and return nil. The env-var gate is the whole
-//       defense for clients that cannot prompt the user. This is the
-//       graceful-degradation path the brief specifies.
+//     log to stderr, and return nil. The env-var gate is the whole
+//     defense for clients that cannot prompt the user. This is the
+//     graceful-degradation path the brief specifies.
 //  4. If elicit returns action="accept", proceed.
 //  5. If elicit returns action="decline" or "cancel", return an error so
 //     the handler aborts the write.

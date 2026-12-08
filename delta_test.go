@@ -16,9 +16,9 @@ type testEntity struct {
 	Deleted bool
 }
 
-func testID(e testEntity) string      { return e.ID }
-func testDeleted(e testEntity) bool   { return e.Deleted }
-func sortByID(es []testEntity)        { sort.Slice(es, func(i, j int) bool { return es[i].ID < es[j].ID }) }
+func testID(e testEntity) string    { return e.ID }
+func testDeleted(e testEntity) bool { return e.Deleted }
+func sortByID(es []testEntity)      { sort.Slice(es, func(i, j int) bool { return es[i].ID < es[j].ID }) }
 
 func TestDeltaCache_NilReceiver_NoPanic(t *testing.T) {
 	t.Parallel()

@@ -18,10 +18,10 @@ import (
 // as positive "owed" milliunits which this helper negates (YNAB stores
 // debt balances as negative).
 func ynabDebtAccountsHandler(accounts ...struct {
-	ID       string
-	Name     string
-	OwedMu   int64
-	Type     string
+	ID     string
+	Name   string
+	OwedMu int64
+	Type   string
 }) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -723,7 +723,7 @@ func TestWaterfall_PartialFundRunsOut(t *testing.T) {
 			{
 				Name: "Tier1",
 				Categories: []WaterfallCategory{
-					{CategoryID: testCategoryID, NeedMilliunits: 3_000_000}, // gets all $3M
+					{CategoryID: testCategoryID, NeedMilliunits: 3_000_000},    // gets all $3M
 					{CategoryID: testCategoryIDAlt, NeedMilliunits: 2_000_000}, // gets $0 (exhausted)
 				},
 			},
@@ -1224,11 +1224,11 @@ func TestStatus_UnapprovedCountDeduplicatesTransfers(t *testing.T) {
 func TestCountUnapprovedExcludingTransferMirrors(t *testing.T) {
 	t.Parallel()
 	in := []Transaction{
-		{ID: "a"},                                               // real +1
-		{ID: "b"},                                               // real +1
+		{ID: "a"}, // real +1
+		{ID: "b"}, // real +1
 		{ID: "c-out", Amount: NewMoney(-5000), TransferAccountID: "x"}, // transfer out +1 (counted)
-		{ID: "c-in", Amount: NewMoney(5000), TransferAccountID: "y"},  // transfer in +0 (not counted)
-		{ID: "d-in", Amount: NewMoney(3000), TransferAccountID: "z"},  // transfer in alone +0
+		{ID: "c-in", Amount: NewMoney(5000), TransferAccountID: "y"},   // transfer in +0 (not counted)
+		{ID: "d-in", Amount: NewMoney(3000), TransferAccountID: "z"},   // transfer in alone +0
 		{ID: "e-out", Amount: NewMoney(-2000), TransferAccountID: "w"}, // transfer out alone +1
 	}
 	if got := countUnapprovedExcludingTransferMirrors(in); got != 4 {

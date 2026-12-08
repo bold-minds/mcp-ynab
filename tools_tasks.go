@@ -46,9 +46,9 @@ type DebtAccountConfig struct {
 // YnabDebtSnapshotInput asks the server to compute a debt snapshot and
 // optional avalanche payoff projection.
 type YnabDebtSnapshotInput struct {
-	PlanID                 string              `json:"plan_id" jsonschema:"YNAB plan id, or 'last-used' / 'default'"`
-	DebtAccountConfig      []DebtAccountConfig `json:"debt_account_config" jsonschema:"debt accounts to include, with APR and minimum payment. Skill owns this config."`
-	ExtraPerMonthMilliunits int64              `json:"extra_per_month_milliunits,omitempty" jsonschema:"optional: additional monthly payment beyond minimums, applied to highest-APR debt first (avalanche method). Default 0."`
+	PlanID                  string              `json:"plan_id" jsonschema:"YNAB plan id, or 'last-used' / 'default'"`
+	DebtAccountConfig       []DebtAccountConfig `json:"debt_account_config" jsonschema:"debt accounts to include, with APR and minimum payment. Skill owns this config."`
+	ExtraPerMonthMilliunits int64               `json:"extra_per_month_milliunits,omitempty" jsonschema:"optional: additional monthly payment beyond minimums, applied to highest-APR debt first (avalanche method). Default 0."`
 }
 
 // DebtAccountSnapshot is the per-account view in the response.
@@ -86,23 +86,23 @@ type DebtPayoffMilestone struct {
 // Non-fatal: the projection still converges (avalanche pays down the
 // account eventually), but the user should know.
 type DebtSnapshotWarning struct {
-	AccountID                string `json:"account_id"`
-	Nickname                 string `json:"nickname"`
-	MinimumPaymentMilliunits int64  `json:"minimum_payment_milliunits"`
-	MonthlyInterestMilliunits int64 `json:"monthly_interest_milliunits"`
-	ShortfallMilliunits      int64  `json:"shortfall_milliunits" jsonschema:"interest minus minimum; positive means the account is growing under minimum-only payment"`
+	AccountID                 string `json:"account_id"`
+	Nickname                  string `json:"nickname"`
+	MinimumPaymentMilliunits  int64  `json:"minimum_payment_milliunits"`
+	MonthlyInterestMilliunits int64  `json:"monthly_interest_milliunits"`
+	ShortfallMilliunits       int64  `json:"shortfall_milliunits" jsonschema:"interest minus minimum; positive means the account is growing under minimum-only payment"`
 }
 
 // YnabDebtSnapshotOutput is the happy-path response.
 type YnabDebtSnapshotOutput struct {
-	AsOfDate             string                 `json:"as_of_date"`
-	TotalBalance         Money                  `json:"total_balance"`
-	TotalMonthlyInterest Money                  `json:"total_monthly_interest"`
-	AnnualInterestCost   Money                  `json:"annual_interest_cost" jsonschema:"simple 12× annualization of current monthly interest; NOT the true compounded annual cost. Under-reports by ~9% at 27% APR vs an effective-annual-rate computation. Use as a ballpark only."`
-	Accounts             []DebtAccountSnapshot  `json:"accounts"`
+	AsOfDate               string                `json:"as_of_date"`
+	TotalBalance           Money                 `json:"total_balance"`
+	TotalMonthlyInterest   Money                 `json:"total_monthly_interest"`
+	AnnualInterestCost     Money                 `json:"annual_interest_cost" jsonschema:"simple 12× annualization of current monthly interest; NOT the true compounded annual cost. Under-reports by ~9% at 27% APR vs an effective-annual-rate computation. Use as a ballpark only."`
+	Accounts               []DebtAccountSnapshot `json:"accounts"`
 	ProjectionMinimumsOnly *DebtPayoffProjection `json:"projection_minimums_only,omitempty"`
 	ProjectionWithExtra    *DebtPayoffProjection `json:"projection_with_extra,omitempty"`
-	Warnings             []DebtSnapshotWarning  `json:"warnings,omitempty"`
+	Warnings               []DebtSnapshotWarning `json:"warnings,omitempty"`
 }
 
 // YnabDebtSnapshot computes current debt state and avalanche projections.
@@ -318,11 +318,12 @@ func aprToBasisPoints(apr float64) int64 {
 // the given basis-point APR, computed in integer arithmetic.
 //
 // Derivation:
-//   monthly_rate = apr_percent / 100 / 12
-//                = apr_bps / 10_000 / 12
-//                = apr_bps / 120_000
-//   interest     = balance * monthly_rate
-//                = balance * apr_bps / 120_000
+//
+//	monthly_rate = apr_percent / 100 / 12
+//	             = apr_bps / 10_000 / 12
+//	             = apr_bps / 120_000
+//	interest     = balance * monthly_rate
+//	             = balance * apr_bps / 120_000
 //
 // Floor-division error: up to ~1 milliunit per account per month. The
 // rounding direction is always "down" (never unbiased), and the error
@@ -955,8 +956,8 @@ func (c *Client) YnabStatus(ctx context.Context, _ *mcp.CallToolRequest, in Ynab
 // unapproved, and newly-overspent categories for the current 7-day
 // window plus the prior 7-day window.
 type YnabWeeklyCheckinInput struct {
-	PlanID    string `json:"plan_id" jsonschema:"YNAB plan id, or 'last-used' / 'default'"`
-	AsOfDate  string `json:"as_of_date,omitempty" jsonschema:"end of the period to compare (YYYY-MM-DD); defaults to today (UTC)"`
+	PlanID   string `json:"plan_id" jsonschema:"YNAB plan id, or 'last-used' / 'default'"`
+	AsOfDate string `json:"as_of_date,omitempty" jsonschema:"end of the period to compare (YYYY-MM-DD); defaults to today (UTC)"`
 }
 
 // PeriodRange is a [start, end] inclusive date range in ISO format.
@@ -1224,15 +1225,15 @@ type YnabSpendingCheckInput struct {
 // VerdictUnavailableReason explains why the tool refuses to give a
 // verdict on incomplete data.
 type YnabSpendingCheckOutput struct {
-	OnPlan                   *bool         `json:"on_plan,omitempty" jsonschema:"present only when the answer is reliable: true if actual <= budget, false if actual > budget. Absent when Truncated=true."`
-	ActualMilliunits         int64         `json:"actual_milliunits" jsonschema:"net spending in the scope (positive = net outflow, negative = net inflow from refunds)"`
-	BudgetMilliunits         int64         `json:"budget_milliunits"`
-	DeltaMilliunits          int64         `json:"delta_milliunits" jsonschema:"actual - budget. Positive = over budget, negative = under budget. May be unreliable when Truncated=true."`
-	TransactionCount         int           `json:"transaction_count"`
-	OffendingTransactions    []Transaction `json:"offending_transactions,omitempty" jsonschema:"populated only when actual > budget AND not truncated: the top contributors sorted by amount descending. Capped at offending_transactions_capped_at entries to keep MCP payloads small."`
-	OffendingTransactionsCappedAt int      `json:"offending_transactions_capped_at,omitempty" jsonschema:"per-response cap applied to offending_transactions (present only when the cap was actually hit)"`
-	Truncated                bool          `json:"truncated,omitempty" jsonschema:"true when at least one category fetch exceeded the internal 50000-row safety ceiling. When true, OnPlan is absent and numeric fields are lower bounds."`
-	VerdictUnavailableReason string        `json:"verdict_unavailable_reason,omitempty" jsonschema:"populated only when Truncated=true; explains why on_plan cannot be given"`
+	OnPlan                        *bool         `json:"on_plan,omitempty" jsonschema:"present only when the answer is reliable: true if actual <= budget, false if actual > budget. Absent when Truncated=true."`
+	ActualMilliunits              int64         `json:"actual_milliunits" jsonschema:"net spending in the scope (positive = net outflow, negative = net inflow from refunds)"`
+	BudgetMilliunits              int64         `json:"budget_milliunits"`
+	DeltaMilliunits               int64         `json:"delta_milliunits" jsonschema:"actual - budget. Positive = over budget, negative = under budget. May be unreliable when Truncated=true."`
+	TransactionCount              int           `json:"transaction_count"`
+	OffendingTransactions         []Transaction `json:"offending_transactions,omitempty" jsonschema:"populated only when actual > budget AND not truncated: the top contributors sorted by amount descending. Capped at offending_transactions_capped_at entries to keep MCP payloads small."`
+	OffendingTransactionsCappedAt int           `json:"offending_transactions_capped_at,omitempty" jsonschema:"per-response cap applied to offending_transactions (present only when the cap was actually hit)"`
+	Truncated                     bool          `json:"truncated,omitempty" jsonschema:"true when at least one category fetch exceeded the internal 50000-row safety ceiling. When true, OnPlan is absent and numeric fields are lower bounds."`
+	VerdictUnavailableReason      string        `json:"verdict_unavailable_reason,omitempty" jsonschema:"populated only when Truncated=true; explains why on_plan cannot be given"`
 }
 
 // maxOffendingTransactions caps the number of over-budget transactions
@@ -1458,9 +1459,9 @@ func payeeIDForTransaction(t Transaction) string {
 // the result in — the MCP performs pure allocation math with no
 // inference about what "need" means.
 type WaterfallTier struct {
-	Name            string               `json:"name" jsonschema:"tier name for display, e.g. 'Immediate Obligations'"`
-	StopIfUnfunded  bool                 `json:"stop_if_unfunded,omitempty" jsonschema:"if true, the waterfall stops allocating to subsequent tiers when this tier's needs cannot be fully funded. Default false: underfunded tiers are partially allocated and the waterfall continues."`
-	Categories      []WaterfallCategory  `json:"categories" jsonschema:"the categories in this tier with their individual need amounts"`
+	Name           string              `json:"name" jsonschema:"tier name for display, e.g. 'Immediate Obligations'"`
+	StopIfUnfunded bool                `json:"stop_if_unfunded,omitempty" jsonschema:"if true, the waterfall stops allocating to subsequent tiers when this tier's needs cannot be fully funded. Default false: underfunded tiers are partially allocated and the waterfall continues."`
+	Categories     []WaterfallCategory `json:"categories" jsonschema:"the categories in this tier with their individual need amounts"`
 }
 
 // WaterfallCategory is one category in a tier, with the amount the
@@ -1476,10 +1477,10 @@ type WaterfallCategory struct {
 // output to the user; if approved, the LLM then issues
 // update_category_budgeted calls.
 type YnabWaterfallAssignmentInput struct {
-	PlanID                  string          `json:"plan_id" jsonschema:"YNAB plan id, or 'last-used' / 'default'"`
-	IncomingAmountMilliunits int64          `json:"incoming_amount_milliunits" jsonschema:"amount to allocate across the waterfall (milliunits, non-negative)"`
-	PriorityTiers           []WaterfallTier `json:"priority_tiers" jsonschema:"tiers in priority order: the first tier is funded first, then the second, etc."`
-	Month                   string          `json:"month,omitempty" jsonschema:"month to read current budgeted/balance from for the output. ISO month (YYYY-MM-01) or 'current'. Defaults to 'current'."`
+	PlanID                   string          `json:"plan_id" jsonschema:"YNAB plan id, or 'last-used' / 'default'"`
+	IncomingAmountMilliunits int64           `json:"incoming_amount_milliunits" jsonschema:"amount to allocate across the waterfall (milliunits, non-negative)"`
+	PriorityTiers            []WaterfallTier `json:"priority_tiers" jsonschema:"tiers in priority order: the first tier is funded first, then the second, etc."`
+	Month                    string          `json:"month,omitempty" jsonschema:"month to read current budgeted/balance from for the output. ISO month (YYYY-MM-01) or 'current'. Defaults to 'current'."`
 }
 
 // WaterfallAllocation is one proposed per-category assignment in the
@@ -1506,10 +1507,10 @@ type WaterfallTierSummary struct {
 // YnabWaterfallAssignmentOutput is the proposed plan for the skill/LLM
 // to present and (optionally) execute.
 type YnabWaterfallAssignmentOutput struct {
-	Incoming             Money                  `json:"incoming"`
-	ProposedAllocations  []WaterfallAllocation  `json:"proposed_allocations"`
-	TierSummary          []WaterfallTierSummary `json:"tier_summary"`
-	Remainder            Money                  `json:"remainder" jsonschema:"amount left over after the waterfall completed; the skill decides whether to park it in Ready-to-Assign or on a further tier"`
+	Incoming            Money                  `json:"incoming"`
+	ProposedAllocations []WaterfallAllocation  `json:"proposed_allocations"`
+	TierSummary         []WaterfallTierSummary `json:"tier_summary"`
+	Remainder           Money                  `json:"remainder" jsonschema:"amount left over after the waterfall completed; the skill decides whether to park it in Ready-to-Assign or on a further tier"`
 	// Warnings surfaces non-fatal issues the caller should see — e.g.
 	// category_ids that were not present in the month snapshot (hidden,
 	// deleted, renamed, or typo). Such categories are skipped entirely

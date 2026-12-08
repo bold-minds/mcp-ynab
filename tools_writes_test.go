@@ -170,8 +170,8 @@ func TestCreateTransaction_RequiresPlanAndAccount(t *testing.T) {
 		t.Error("server should not be called")
 	})
 	cases := []CreateTransactionInput{
-		{AccountID: testAccountID, AmountMilliunits: 100, PayeeName: "X"},     // missing plan_id
-		{PlanID: testPlanID, AmountMilliunits: 100, PayeeName: "X"},        // missing account_id
+		{AccountID: testAccountID, AmountMilliunits: 100, PayeeName: "X"}, // missing plan_id
+		{PlanID: testPlanID, AmountMilliunits: 100, PayeeName: "X"},       // missing account_id
 	}
 	for _, in := range cases {
 		if _, _, err := client.CreateTransaction(context.Background(), emptyReq(), in); err == nil {
