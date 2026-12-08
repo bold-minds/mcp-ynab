@@ -8,7 +8,7 @@ body:
       value: |
         Thanks for proposing an enhancement. A few notes up front:
 
-        - **Write tools** (creating/modifying/deleting YNAB data) are planned for v0.2 behind `YNAB_ALLOW_WRITES=1`. See the Roadmap in [README.md](https://github.com/bold-minds/mcp-ynab/blob/main/README.md). Feature requests for specific write tools are welcome; requests to enable writes in v0.1.x will be closed.
+        - **Write tools** (creating/modifying YNAB data) exist only behind `YNAB_ALLOW_WRITES=1`. See the Roadmap in [README.md](https://github.com/bold-minds/mcp-ynab/blob/main/README.md). Requests for specific new write tools are welcome; requests to enable writes by default will be closed.
         - Check [CHANGELOG.md](https://github.com/bold-minds/mcp-ynab/blob/main/CHANGELOG.md) and open issues first to avoid duplicates.
 
   - type: textarea

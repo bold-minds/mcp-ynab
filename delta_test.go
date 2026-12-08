@@ -16,9 +16,9 @@ type testEntity struct {
 	Deleted bool
 }
 
-func testID(e testEntity) string      { return e.ID }
-func testDeleted(e testEntity) bool   { return e.Deleted }
-func sortByID(es []testEntity)        { sort.Slice(es, func(i, j int) bool { return es[i].ID < es[j].ID }) }
+func testID(e testEntity) string    { return e.ID }
+func testDeleted(e testEntity) bool { return e.Deleted }
+func sortByID(es []testEntity)      { sort.Slice(es, func(i, j int) bool { return es[i].ID < es[j].ID }) }
 
 func TestDeltaCache_NilReceiver_NoPanic(t *testing.T) {
 	t.Parallel()
@@ -124,7 +124,7 @@ func TestDeltaCache_EmptyIDEntitiesSkipped(t *testing.T) {
 	}
 }
 
-// TestDeltaCache_SizeCapFlushesEntry is the L3 regression. When a merge
+// TestDeltaCache_SizeCapFlushesEntry covers the per-plan size cap. When a merge
 // would push the per-plan entity count above maxItemsPerPlanEntry, the
 // cache flushes the entry entirely and returns the raw deltas. The next
 // call then starts from knowledge=0 with a fresh state.
@@ -184,10 +184,10 @@ func TestDeltaCache_ConcurrentMergeAndRead(t *testing.T) {
 			defer wg.Done()
 			items := make([]testEntity, 20)
 			for i := 0; i < 20; i++ {
-				// Explicit base-10 formatting: the prior "rune('0'+i)"
-				// scheme produced non-alphanumeric runes for i>=10
-				// (:, ;, <, ...), which worked but was confusing in
-				// failure output. Review finding L12.
+				// Explicit base-10 formatting: a "rune('0'+i)" scheme
+				// would produce non-alphanumeric runes for i>=10
+				// (:, ;, <, ...), which works but is confusing in
+				// failure output.
 				items[i] = testEntity{
 					ID:   "w" + itoa(int64(worker)) + "-" + itoa(int64(i)),
 					Name: "item",
@@ -206,7 +206,6 @@ func TestDeltaCache_ConcurrentMergeAndRead(t *testing.T) {
 			// 20 entities would never enter the cache, producing a
 			// flaky size!=200 failure. The guard in delta.go is `<`;
 			// do not change to `<=` without rewriting this test.
-			// Review nit.
 			c.merge(planID, 1000, items, testID, testDeleted)
 		}(w)
 	}

@@ -6,6 +6,52 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+## [0.3.1] — 2026-12-08
+
+### Changed
+
+- The server title reported to MCP clients is `YNAB (writes enabled)` when `YNAB_ALLOW_WRITES=1`, instead of always `YNAB (read-only)`.
+- Tool titles and descriptions use product wording: `ynab_status` is titled "YNAB weekly dashboard", and schema text says "the caller" where it said "the skill".
+- CI fails when `gofmt -l .` lists any file.
+- README: token lookup order matches the code, release contents are listed, Claude Code setup and a `docker run` example are added, and the security table states which writes ask for confirmation.
+
+## [0.3.0] — 2026-12-08
+
+Hardening release: fixes from three rounds of code review, stricter input validation, Go 1.26, and dependency updates. No tools were added or removed.
+
+### Changed
+
+- **Go 1.26 or newer is required** (`go.mod` is `go 1.26.0`). CI, release and Docker builds use the latest Go 1.26 patch.
+- Dependencies: `modelcontextprotocol/go-sdk` 1.4.1 → 1.6.0, `google/jsonschema-go` 0.4.2 → 0.4.3, `golang.org/x/time` 0.14.0 → 0.15.0. go-sdk 1.6.0 returns schema-validation failures as tool errors rather than JSON-RPC errors.
+- Every identifier argument (`plan_id`, `account_id`, `category_id`, `payee_id`, `transaction_id`) must be a UUID; `plan_id` also accepts `default` and `last-used`. Bad ids fail locally instead of spending a rate-limited YNAB call.
+- `list_transactions` defaults `since_date` to 90 days ago when it is omitted and no delta cursor exists yet; delta sync now composes with `since_date`.
+- `ynab_status` accepts `as_of_date`, reports `malformed_scheduled_date_count` instead of silently dropping bad scheduled rows, and counts reconciliation only for on-budget accounts.
+- `ynab_spending_check` accepts at most 20 `category_ids`, ignores empty `excluded_payee_ids`, and caps `offending_transactions` at 50 (largest first).
+- `list_plans` drops deleted plans; `list_plans`, `list_payees` and `list_categories` return a stable sort order, and `list_transactions` breaks same-day ties by id.
+- `list_scheduled_transactions` `upcoming_days=N` now covers exactly N days including today.
+- The server exits 0 on SIGINT/SIGTERM.
+
+### Fixed
+
+- `update_category_budgeted`'s $10K cap checks the size of the change, not the target value, and `"current"` is resolved to `YYYY-MM-01` before the PATCH.
+- `create_transaction` validates `date` and `cleared` locally, rejects `payee_id` together with `payee_name`, and returns an error instead of an empty transaction when YNAB reports a duplicate `import_id`. Its `idempotentHint` is now `false`.
+- `update_transaction` refuses deleted transactions and no-op updates; memo and payee length limits count characters, not bytes.
+- Task tools stop on a cancelled context before assembling partial output; aggregation keeps the most recent rows when it hits the 50,000-row ceiling.
+- Debt snapshot: the negative-amortization guard fires whenever payments cannot cover interest, the per-account warning uses the same boundary, and the annual-interest figure is overflow-checked.
+- Delta cache: never regresses on a smaller `server_knowledge` (and logs when it refuses), returns the full merged set when the size cap flushes an entry, and never aliases the caller's slice.
+- `ynab_weekly_checkin` treats a missing prior month (HTTP 404) as empty.
+- Dates keep the caller's time zone when truncated to a day; days-since-reconciled counts calendar days.
+- Errors: the full `Authorization:` header value is redacted, YNAB's `error.detail` (which can echo caller input) is no longer forwarded, and 404 messages are no longer repeated.
+- A response over the 8 MB cap returns a clear error instead of a JSON decode error; refused-redirect log lines are length-capped and sanitized.
+- When the OS keyring is unavailable, the error says so and gives the cause, instead of reporting "no token found".
+
+### Security
+
+- CI runs `gosec`, randomizes test order (`-shuffle=on`) and enforces a 70% coverage floor.
+- Releases install syft so every archive gets a CycloneDX SBOM; GoReleaser is pinned to v2 and runs `go mod verify` instead of `go mod tidy`.
+- Docker build context excludes `.git`, tests, docs and local secrets (`.dockerignore`).
+- New fuzz tests for `formatMilliunits`, `sanitize`, date parsing, recurrence and identifier validation.
+
 ## [0.2.0] — 2026-04-04
 
 Major feature release. Adds write tools (opt-in), 5 task-shaped tools,
@@ -17,11 +63,11 @@ complete tool surface.
 
 - **4 write tools, gated behind `YNAB_ALLOW_WRITES=1`:**
   - `create_transaction` — posts a new transaction with optional `import_id` for idempotent retries. Asks the MCP client to confirm via elicitation before executing.
-  - `update_category_budgeted` — the primitive for Rule 3 money moves during the Sunday ritual. Returns before/after snapshots of budgeted and balance for the skill to persist an audit entry from.
+  - `update_category_budgeted` — changes the assigned amount on one category for one plan month, e.g. to move money between categories. Returns before/after snapshots of budgeted and balance for the caller to persist an audit entry from.
   - `update_transaction` — partial update of a transaction (category, payee, memo, approved, cleared, flag color). **Amount changes are structurally disallowed**: the input struct has no amount field, enforced by a reflection-based regression test.
-  - `approve_transaction` — convenience wrapper over `update_transaction` with `approved: true`. Deliberately **skips per-call elicitation** to support batch daily pending-cleanup workflows.
+  - `approve_transaction` — convenience wrapper over `update_transaction` with `approved: true`. Deliberately **skips per-call elicitation** so a batch of imported transactions can be approved in one pass.
 - **5 task-shaped composition tools (read-only):**
-  - `ynab_status` — one-call Sunday ritual dashboard (Ready-to-Assign, overspent categories with credit card payment filtering, debt accounts with optional APR enrichment, savings accounts, days-since-last-reconciled, unapproved count, next-7-days scheduled cash flow with recurrence expansion).
+  - `ynab_status` — one-call weekly dashboard (Ready-to-Assign, overspent categories with credit card payment filtering, debt accounts with optional APR enrichment, savings accounts, days-since-last-reconciled, unapproved count, next-7-days scheduled cash flow with recurrence expansion).
   - `ynab_spending_check` — "did I stay on plan?" with `excluded_payee_ids` for carve-outs.
   - `ynab_weekly_checkin` — week-over-week income/outflow comparison plus month-over-month newly-overspent categories. Explicit `period_grouping_note` field communicates the mixed week/month scope.
   - `ynab_debt_snapshot` — avalanche payoff simulation using integer basis-points arithmetic (no floats in the compounding loop). Structured negative-amortization error with shortfall amount when minimums can't cover interest.
@@ -33,7 +79,7 @@ complete tool surface.
 
 ### Changed
 
-- **Delta sync** for unfiltered `list_accounts` and `list_transactions`: in-process cache keyed by `(plan_id, endpoint)`, passes `last_knowledge_of_server` on subsequent calls and merges deltas including deletions. Scope limited to unfiltered endpoints per v0.2 brief decision. Per-entry size cap of 20,000 items; on overflow the entry is flushed and the next call starts a fresh delta chain.
+- **Delta sync** for unfiltered `list_accounts` and `list_transactions`: in-process cache keyed by `(plan_id, endpoint)`, passes `last_knowledge_of_server` on subsequent calls and merges deltas including deletions. Scope limited to unfiltered endpoints because YNAB's delta semantics on filtered endpoints are under-documented. Per-entry size cap of 20,000 items; on overflow the entry is flushed and the next call starts a fresh delta chain.
 - **`Transaction` output type** gains `PayeeID` and `TransferAccountID` fields. `PayeeID` unblocks `ynab_spending_check.excluded_payee_ids`; `TransferAccountID` lets task tools exclude transfer-mirror rows from income/outflow aggregations.
 - **`Account` output type** gains `LastReconciledAt *time.Time` for the `ynab_status` days-since-last-reconciled computation.
 - **`Month.AgeOfMoney` and `MonthSummary.AgeOfMoney`** are `*int` (nullable) rather than `int` to preserve YNAB's null-vs-zero distinction — a new plan legitimately has `age_of_money=0` and should not be confused with "YNAB hasn't computed it yet".
@@ -46,7 +92,7 @@ complete tool surface.
 
 - **Write gate is bimodal**: without `YNAB_ALLOW_WRITES=1`, write tools are NOT REGISTERED at startup — they do not appear in `tools/list` and cannot be invoked at all. With the env var set, each handler also performs a per-call re-check as defense-in-depth.
 - **Universal amount safety cap**: writes with `|amount| > 10_000_000` milliunits (=$10K USD) require an `amount_override_milliunits` argument equal to the main amount as an explicit echo-back acknowledgment.
-- **MCP elicitation** per write call using the go-sdk's `ServerSession.Elicit` API (verified stable in v1.4.1). Graceful degradation: clients that don't support elicitation fall back to the env-var gate as the sole defense.
+- **MCP elicitation** per write call (except `approve_transaction`) using the go-sdk's `ServerSession.Elicit` API (verified stable in v1.4.1). Graceful degradation: clients that don't support elicitation fall back to the env-var gate as the sole defense.
 - **Extended log-leak regression** (`TestLogLeak_PathologicalRoundTripper`) now covers all 12 currently-registered tools (8 reads + 4 writes) and also echoes the request body in its adversarial error to exercise the write payload path.
 - **New regression** (`TestLogLeak_WriteBodyNotEchoedInError`) documents the current sanitize() behavior for user-body content like transaction memos; flips visibly if future scrubbing rules change.
 - **Subprocess test** now covers both the env-unset path (writes not registered) and the env-set path (writes registered with `readOnlyHint: false`).
@@ -110,6 +156,8 @@ Correctness issues discovered during internal code review:
 - Refused redirects log the attempted target URL to stderr so operators can diagnose "why is YNAB returning 3xx" without the error leaking via MCP-visible surfaces.
 - New regression tests for aggregation truncation bounds, transfer exclusion in both weekly_checkin and status, debt credit-balance clamping, age_of_money null-vs-zero semantics, delta cache size cap, task tool context cancellation short-circuit, and deterministic clock override.
 
-[Unreleased]: https://github.com/bold-minds/mcp-ynab/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/bold-minds/mcp-ynab/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/bold-minds/mcp-ynab/compare/v0.3.0...v0.3.1
+[0.3.0]: https://github.com/bold-minds/mcp-ynab/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/bold-minds/mcp-ynab/releases/tag/v0.2.0
 [0.1.0]: https://github.com/bold-minds/mcp-ynab/releases/tag/v0.1.0

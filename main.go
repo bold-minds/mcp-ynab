@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 //
-// mcp-ynab is a read-only Model Context Protocol server for the YNAB
-// budgeting API. It exposes 5 tools that an LLM can call to inspect plans,
-// accounts, categories, transactions, and monthly summaries.
+// mcp-ynab is a Model Context Protocol server for the YNAB budgeting API,
+// read-only by default.
 //
 // Subcommands:
 //
@@ -40,7 +39,7 @@ import (
 
 // Version is the server version reported to MCP clients and embedded in the
 // outbound User-Agent header. Overridden at build time via -ldflags.
-var Version = "0.1.0"
+var Version = "0.3.1"
 
 func main() {
 	// CRITICAL: MCP stdio transport uses stdout for JSON-RPC framing. Any
@@ -79,7 +78,6 @@ func main() {
 		// the SDK's StdioTransport.Run returns context.Canceled. That's
 		// the normal "the operator asked us to stop" exit — not a fatal
 		// error. Exit 0 without a scary "fatal: context canceled" line.
-		// Review finding on main.go:76 SIGTERM exit.
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			log.Printf("mcp-ynab shutting down: %v", err)
 			return
@@ -90,7 +88,7 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Fprintln(os.Stderr, `mcp-ynab — read-only YNAB Model Context Protocol server
+	fmt.Fprintln(os.Stderr, `mcp-ynab — YNAB Model Context Protocol server (read-only by default)
 
 Usage:
   mcp-ynab               Run the MCP server on stdio (default)
@@ -104,6 +102,16 @@ Token resolution order:
 
 Example — store a token in the keyring:
   echo -n "your-ynab-personal-access-token" | mcp-ynab store-token`)
+}
+
+// serverTitle is the human-readable name reported to MCP clients. It says
+// whether write tools are registered so the client UI never shows
+// "read-only" for a server that can write.
+func serverTitle(writes bool) string {
+	if writes {
+		return "YNAB (writes enabled)"
+	}
+	return "YNAB (read-only)"
 }
 
 func run() error {
@@ -120,7 +128,7 @@ func run() error {
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "mcp-ynab",
 		Version: Version,
-		Title:   "YNAB (read-only)",
+		Title:   serverTitle(writeAllowed()),
 	}, nil)
 
 	registerTools(server, client)

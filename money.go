@@ -3,8 +3,8 @@
 // Money is the canonical representation of a currency amount in this
 // codebase. It stores the authoritative int64 milliunit value and a
 // pre-formatted decimal string. No code path uses float64 for currency
-// arithmetic or display — this is the "do not use floats anywhere in the
-// money path" rule from the security brief.
+// arithmetic or display: binary floating point cannot represent most
+// decimal amounts exactly, and money math must not drift.
 //
 // YNAB's API represents all monetary amounts as integer milliunits (1/1000
 // of the smallest currency unit). $12.34 = 12340 milliunits. This preserves
@@ -63,8 +63,7 @@ func formatMilliunits(m int64) string {
 		// practice YNAB amounts never come near this, but we do not want
 		// to panic. Return the pre-computed decimal form directly for
 		// this boundary and fall through with the negative sign prepended
-		// otherwise. Review nit: named stdlib const in place of the
-		// literal.
+		// otherwise. Uses the named stdlib const rather than a literal.
 		if m == math.MinInt64 {
 			return "-9223372036854775.808"
 		}

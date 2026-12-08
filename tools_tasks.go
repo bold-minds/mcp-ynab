@@ -3,18 +3,16 @@
 // tools_tasks.go holds the task-shaped tool handlers: composition-level
 // tools that take configuration as arguments and answer specific user
 // questions in one call (instead of forcing the LLM to chain 3-5
-// primitives). Per the v0.2 brief's stateless-MCP architecture, all
-// user-specific config (APRs, priority tiers, etc.) is passed in via
-// input arguments — the MCP reads no files the user owns.
+// primitives). The server is stateless: all user-specific config (APRs,
+// priority tiers, etc.) is passed in via input arguments, so the MCP
+// reads no files the user owns.
 //
-// Currently in this file:
+// Tools in this file:
 //   - ynab_debt_snapshot (pure simulation, no YNAB calls beyond account balances)
-//
-// Upcoming in later steps of the v0.2 build sequence:
-//   - ynab_spending_check (step 8)
-//   - ynab_waterfall_assignment (step 9)
-//   - ynab_status (step 10)
-//   - ynab_weekly_checkin (step 11)
+//   - ynab_status
+//   - ynab_weekly_checkin
+//   - ynab_spending_check
+//   - ynab_waterfall_assignment
 
 package main
 
@@ -33,9 +31,9 @@ import (
 // ynab_debt_snapshot — avalanche payoff projection
 // ============================================================================
 
-// DebtAccountConfig is the per-account configuration the caller (skill)
-// passes in. YNAB does not store APRs; the skill owns that data in its
-// own config file and forwards it to us on every call.
+// DebtAccountConfig is the per-account configuration the caller passes
+// in. YNAB does not store APRs; the caller keeps that data and forwards
+// it on every call.
 type DebtAccountConfig struct {
 	AccountID                string  `json:"account_id" jsonschema:"YNAB account id (UUID) for a debt-type account"`
 	Nickname                 string  `json:"nickname,omitempty" jsonschema:"optional friendly name shown in output; falls back to YNAB account name"`
@@ -46,9 +44,9 @@ type DebtAccountConfig struct {
 // YnabDebtSnapshotInput asks the server to compute a debt snapshot and
 // optional avalanche payoff projection.
 type YnabDebtSnapshotInput struct {
-	PlanID                 string              `json:"plan_id" jsonschema:"YNAB plan id, or 'last-used' / 'default'"`
-	DebtAccountConfig      []DebtAccountConfig `json:"debt_account_config" jsonschema:"debt accounts to include, with APR and minimum payment. Skill owns this config."`
-	ExtraPerMonthMilliunits int64              `json:"extra_per_month_milliunits,omitempty" jsonschema:"optional: additional monthly payment beyond minimums, applied to highest-APR debt first (avalanche method). Default 0."`
+	PlanID                  string              `json:"plan_id" jsonschema:"YNAB plan id, or 'last-used' / 'default'"`
+	DebtAccountConfig       []DebtAccountConfig `json:"debt_account_config" jsonschema:"debt accounts to include, with APR and minimum payment. The caller supplies this config."`
+	ExtraPerMonthMilliunits int64               `json:"extra_per_month_milliunits,omitempty" jsonschema:"optional: additional monthly payment beyond minimums, applied to highest-APR debt first (avalanche method). Default 0."`
 }
 
 // DebtAccountSnapshot is the per-account view in the response.
@@ -86,23 +84,23 @@ type DebtPayoffMilestone struct {
 // Non-fatal: the projection still converges (avalanche pays down the
 // account eventually), but the user should know.
 type DebtSnapshotWarning struct {
-	AccountID                string `json:"account_id"`
-	Nickname                 string `json:"nickname"`
-	MinimumPaymentMilliunits int64  `json:"minimum_payment_milliunits"`
-	MonthlyInterestMilliunits int64 `json:"monthly_interest_milliunits"`
-	ShortfallMilliunits      int64  `json:"shortfall_milliunits" jsonschema:"interest minus minimum; positive means the account is growing under minimum-only payment"`
+	AccountID                 string `json:"account_id"`
+	Nickname                  string `json:"nickname"`
+	MinimumPaymentMilliunits  int64  `json:"minimum_payment_milliunits"`
+	MonthlyInterestMilliunits int64  `json:"monthly_interest_milliunits"`
+	ShortfallMilliunits       int64  `json:"shortfall_milliunits" jsonschema:"interest minus minimum; positive means the account is growing under minimum-only payment"`
 }
 
 // YnabDebtSnapshotOutput is the happy-path response.
 type YnabDebtSnapshotOutput struct {
-	AsOfDate             string                 `json:"as_of_date"`
-	TotalBalance         Money                  `json:"total_balance"`
-	TotalMonthlyInterest Money                  `json:"total_monthly_interest"`
-	AnnualInterestCost   Money                  `json:"annual_interest_cost" jsonschema:"simple 12× annualization of current monthly interest; NOT the true compounded annual cost. Under-reports by ~9% at 27% APR vs an effective-annual-rate computation. Use as a ballpark only."`
-	Accounts             []DebtAccountSnapshot  `json:"accounts"`
+	AsOfDate               string                `json:"as_of_date"`
+	TotalBalance           Money                 `json:"total_balance"`
+	TotalMonthlyInterest   Money                 `json:"total_monthly_interest"`
+	AnnualInterestCost     Money                 `json:"annual_interest_cost" jsonschema:"simple 12× annualization of current monthly interest; NOT the true compounded annual cost. Under-reports by ~9% at 27% APR vs an effective-annual-rate computation. Use as a ballpark only."`
+	Accounts               []DebtAccountSnapshot `json:"accounts"`
 	ProjectionMinimumsOnly *DebtPayoffProjection `json:"projection_minimums_only,omitempty"`
 	ProjectionWithExtra    *DebtPayoffProjection `json:"projection_with_extra,omitempty"`
-	Warnings             []DebtSnapshotWarning  `json:"warnings,omitempty"`
+	Warnings               []DebtSnapshotWarning `json:"warnings,omitempty"`
 }
 
 // YnabDebtSnapshot computes current debt state and avalanche projections.
@@ -121,8 +119,7 @@ func (c *Client) YnabDebtSnapshot(ctx context.Context, _ *mcp.CallToolRequest, i
 	// Sanity ceiling on extra payment: 1 billion milliunits = $1M/month
 	// USD. This is a read-only simulation with no real-world effect, but
 	// catching absurd inputs early protects the simulation loop from
-	// degenerate behavior and surfaces obvious caller typos. Review
-	// finding L9.
+	// degenerate behavior and surfaces obvious caller typos.
 	const maxExtraPerMonthMilliunits int64 = 1_000_000_000
 	if in.ExtraPerMonthMilliunits > maxExtraPerMonthMilliunits {
 		return nil, YnabDebtSnapshotOutput{}, fmt.Errorf(
@@ -146,7 +143,6 @@ func (c *Client) YnabDebtSnapshot(ctx context.Context, _ *mcp.CallToolRequest, i
 		// ADD to the balance instead of subtracting, which would
 		// produce an infinite-growth loop until the 600-month cap
 		// fires. Catch it at the boundary with a clear message.
-		// Review nit.
 		if cfg.MinimumPaymentMilliunits < 0 {
 			return nil, YnabDebtSnapshotOutput{}, fmt.Errorf("minimum_payment_milliunits must be non-negative (account %s)", cfg.AccountID)
 		}
@@ -218,7 +214,7 @@ func (c *Client) YnabDebtSnapshot(ctx context.Context, _ *mcp.CallToolRequest, i
 		// Uses <= (not <) so accounts at exact break-even are flagged —
 		// a break-even account pays down zero principal, which is what
 		// the warning exists to surface. The aggregate negative-amort
-		// check below uses the same inclusive boundary. Review finding H4.
+		// check below uses the same inclusive boundary.
 		if cfg.MinimumPaymentMilliunits <= interest {
 			warnings = append(warnings, DebtSnapshotWarning{
 				AccountID:                 cfg.AccountID,
@@ -243,7 +239,7 @@ func (c *Client) YnabDebtSnapshot(ctx context.Context, _ *mcp.CallToolRequest, i
 	// generic "did not converge" the simulation would emit later. The
 	// extra is included in the check so callers who provide insufficient
 	// extra still get the structured shortfall message instead of the
-	// generic simulation failure. Review finding H6.
+	// generic simulation failure.
 	if totalMinimumsMu+in.ExtraPerMonthMilliunits <= totalInterestMu {
 		return nil, YnabDebtSnapshotOutput{}, fmt.Errorf(
 			"negative_amortization: total payment capacity (minimums %s + extra %s) is less than or equal to total monthly interest (%s); "+
@@ -262,8 +258,7 @@ func (c *Client) YnabDebtSnapshot(ctx context.Context, _ *mcp.CallToolRequest, i
 	// with 1000% APRs) could cross math.MaxInt64/12. A silent wraparound
 	// would render a negative "annual interest" that looks like YNAB gave
 	// the user money. Clamp at the boundary with a structured error so
-	// the caller sees an actionable message. Review finding on
-	// AnnualInterestCost overflow.
+	// the caller sees an actionable message.
 	const maxForAnnualMul = int64(1<<63-1) / 12
 	if totalInterestMu > maxForAnnualMul {
 		return nil, YnabDebtSnapshotOutput{}, fmt.Errorf(
@@ -318,11 +313,12 @@ func aprToBasisPoints(apr float64) int64 {
 // the given basis-point APR, computed in integer arithmetic.
 //
 // Derivation:
-//   monthly_rate = apr_percent / 100 / 12
-//                = apr_bps / 10_000 / 12
-//                = apr_bps / 120_000
-//   interest     = balance * monthly_rate
-//                = balance * apr_bps / 120_000
+//
+//	monthly_rate = apr_percent / 100 / 12
+//	             = apr_bps / 10_000 / 12
+//	             = apr_bps / 120_000
+//	interest     = balance * monthly_rate
+//	             = balance * apr_bps / 120_000
 //
 // Floor-division error: up to ~1 milliunit per account per month. The
 // rounding direction is always "down" (never unbiased), and the error
@@ -369,7 +365,6 @@ func simulateAvalanche(
 	// indexes out of bounds or skips an account. Assert the invariant
 	// explicitly — cheap, and transforms a future bug into an
 	// actionable error instead of a panic or a wrong projection.
-	// Review finding on simulateAvalanche slice parity.
 	n := len(initialBalances)
 	if len(aprBps) != n || len(minimums) != n || len(aprPercents) != n ||
 		len(ids) != n || len(nicknames) != n {
@@ -412,8 +407,8 @@ func simulateAvalanche(
 	// The month-by-month loop snapshots total balance before and after each
 	// iteration; if aggregate debt fails to decrease, we bail with a
 	// "did not converge" result. This catches edge cases where
-	// extraPerMonth > 0 but still insufficient to make progress — the
-	// original guard only fired on the zero-extra path. Review finding H5.
+	// extraPerMonth > 0 but still insufficient to make progress, not just
+	// the zero-extra path.
 	month := 0
 	for ; month < maxMonths; month++ {
 		if allPaidOff() {
@@ -484,7 +479,7 @@ func simulateAvalanche(
 		// Break out; the !allPaidOff() check below turns this into a
 		// "did not converge" error. Independent of extraPerMonth so the
 		// guard fires on insufficient-extra scenarios, not just the
-		// zero-extra path. Review finding H5.
+		// zero-extra path.
 		var postTotal int64
 		for _, b := range balances {
 			if b > 0 {
@@ -503,7 +498,7 @@ func simulateAvalanche(
 	// Build the payoff-order list (avalanche sequence: by earliest
 	// month paid off, ties broken by APR descending). APR is carried
 	// through from the input so the tiebreak comparison actually uses
-	// APR — fix for review finding B2.
+	// APR.
 	payoffMilestones := make([]DebtPayoffMilestone, 0, n)
 	for i := range balances {
 		if paidOffMonth[i] > 0 {
@@ -532,7 +527,7 @@ func simulateAvalanche(
 	}, nil
 }
 
-// countUnapprovedExcludingTransferMirrors counts pending-cleanup items
+// countUnapprovedExcludingTransferMirrors counts unapproved transactions
 // without double-counting a transfer between on-budget accounts. YNAB
 // represents an on-budget-to-on-budget transfer as two mirrored
 // transactions (one positive, one negative), each with transfer_account_id
@@ -558,7 +553,7 @@ func countUnapprovedExcludingTransferMirrors(txns []Transaction) int {
 }
 
 // ============================================================================
-// ynab_status — one-call dashboard snapshot for the Sunday ritual
+// ynab_status — one-call weekly dashboard snapshot
 // ============================================================================
 
 // ynabStatusCreditCardPaymentGroupName is the hard-coded English name
@@ -590,7 +585,7 @@ var debtAccountTypes = map[string]bool{
 
 // YnabStatusInput takes the debt account config as an optional argument
 // so the status view can display APR and monthly interest for debt
-// accounts when the skill has that data. If the config is omitted, debt
+// accounts when the caller has that data. If the config is omitted, debt
 // accounts still appear in the list but without APR/interest fields.
 type YnabStatusInput struct {
 	PlanID            string              `json:"plan_id" jsonschema:"YNAB plan id, or 'last-used' / 'default'"`
@@ -598,9 +593,8 @@ type YnabStatusInput struct {
 	// AsOfDate anchors the 7-day scheduled-transactions window and the
 	// days_since_last_reconciled calculation. Defaults to today (UTC).
 	// Accepting an explicit value mirrors YnabWeeklyCheckin and removes the
-	// clock race a Sunday-ritual caller would otherwise hit across 00:00
-	// UTC (e.g. 23:55 local vs 00:05 local returning different windows).
-	// Review finding H5.
+	// clock race a caller would otherwise hit across 00:00 UTC (e.g.
+	// 23:55 local vs 00:05 local returning different windows).
 	AsOfDate string `json:"as_of_date,omitempty" jsonschema:"anchor for the 7-day scheduled window and reconciliation ages (YYYY-MM-DD); defaults to today (UTC)"`
 }
 
@@ -617,7 +611,8 @@ type DebtStatusEntry struct {
 }
 
 // OverspentCategoryEntry is a category with a negative balance, excluded
-// credit card payment categories (per the Q3 decision in the v0.2 brief).
+// credit card payment categories. YNAB manages those balances itself, so
+// a negative one is not overspending the user can act on.
 type OverspentCategoryEntry struct {
 	CategoryID string `json:"category_id"`
 	Name       string `json:"name"`
@@ -658,15 +653,14 @@ type YnabStatusOutput struct {
 	OverspentCategories []OverspentCategoryEntry `json:"overspent_categories"`
 	// CreditCardPaymentCategoriesExcludedCount tells the LLM whether any
 	// categories were filtered out of overspent_categories because they
-	// are auto-managed credit card payment categories. Allows honest
-	// reporting per the Q3 decision in the v0.2 brief.
+	// are auto-managed credit card payment categories, so the LLM can say
+	// that some categories were left out rather than imply none exist.
 	CreditCardPaymentCategoriesExcludedCount int               `json:"credit_card_payment_categories_excluded_count"`
 	DebtAccounts                             []DebtStatusEntry `json:"debt_accounts"`
 	// LiquidAccounts covers all on-budget asset account types — YNAB's
 	// checking, savings, and cash — so a user whose Ready-to-Assign
 	// cushion lives in their checking account still sees it reflected
-	// on the Sunday dashboard. Replaces v0.2.0-rc.1's savings_accounts
-	// field which only surfaced the "savings" type. Review finding L5.
+	// on the dashboard, not just savings-type accounts.
 	LiquidAccounts             []Account                      `json:"liquid_accounts" jsonschema:"checking + savings + cash accounts (YNAB's on-budget asset types); excludes debt accounts and otherAsset (ambiguous)"`
 	DaysSinceLastReconciled    []DaysSinceLastReconciledEntry `json:"days_since_last_reconciled"`
 	UnapprovedTransactionCount int                            `json:"unapproved_transaction_count"`
@@ -677,9 +671,9 @@ type YnabStatusOutput struct {
 	Truncated bool `json:"truncated,omitempty" jsonschema:"true when unapproved_transaction_count hit the internal 50000-row safety ceiling; the count is a lower bound in that case"`
 	// MalformedScheduledDateCount reports how many scheduled transactions
 	// were skipped because their date_next could not be parsed as YYYY-MM-DD.
-	// Previously these were silently dropped — a bill with a malformed
-	// recurrence row would vanish from the dashboard and the user would
-	// miss it. Callers should surface this when non-zero. Review finding H6.
+	// Without this count a bill with a malformed recurrence row would
+	// vanish from the dashboard and the user would miss it. Callers
+	// should surface this when non-zero.
 	MalformedScheduledDateCount int `json:"malformed_scheduled_date_count,omitempty" jsonschema:"count of scheduled transactions skipped due to unparseable date_next; non-zero means at least one scheduled item was omitted from scheduled_next_7_days"`
 }
 
@@ -693,7 +687,7 @@ var liquidAccountTypes = map[string]bool{
 	"cash":     true,
 }
 
-// YnabStatus returns a Sunday-ritual dashboard in one call, composing
+// YnabStatus returns a weekly dashboard in one call, composing
 // list_accounts + list_categories + list_transactions(type=unapproved) +
 // list_scheduled_transactions + get_month(current).
 func (c *Client) YnabStatus(ctx context.Context, _ *mcp.CallToolRequest, in YnabStatusInput) (*mcp.CallToolResult, YnabStatusOutput, error) {
@@ -704,7 +698,7 @@ func (c *Client) YnabStatus(ctx context.Context, _ *mcp.CallToolRequest, in Ynab
 	// layer, which keys by account_id. Validate the ids at the boundary
 	// so a typo produces a clean "debt_account_config[i].account_id:"
 	// error instead of an opaque upstream 404 from the account snapshot
-	// fetch. Review finding on broader UUID validation.
+	// fetch.
 	for i, cfg := range in.DebtAccountConfig {
 		if err := validateEntityID(fmt.Sprintf("debt_account_config[%d].account_id", i), cfg.AccountID); err != nil {
 			return nil, YnabStatusOutput{}, err
@@ -713,7 +707,7 @@ func (c *Client) YnabStatus(ctx context.Context, _ *mcp.CallToolRequest, in Ynab
 	// Resolve as_of anchor. When omitted, use current UTC. When provided,
 	// require YYYY-MM-DD. All time-dependent math below (7-day scheduled
 	// window, days-since-reconciled) uses this value so callers can pin
-	// the result across a clock boundary. Review finding H5.
+	// the result across a clock boundary.
 	asOf := nowUTC()
 	if in.AsOfDate != "" {
 		parsed, err := time.Parse("2006-01-02", in.AsOfDate)
@@ -724,14 +718,14 @@ func (c *Client) YnabStatus(ctx context.Context, _ *mcp.CallToolRequest, in Ynab
 	}
 	// Check for caller cancellation up-front. Each sub-call's httpClient.Do
 	// also respects ctx, but an already-cancelled ctx should short-circuit
-	// here before any map lookups or local setup. Review finding L13.
+	// here before any map lookups or local setup.
 	if err := ctx.Err(); err != nil {
 		return nil, YnabStatusOutput{}, err
 	}
 
 	// Each sub-call is preceded by a ctx.Err() gate so a mid-sequence
 	// cancellation (client hung up, per-request deadline fired) aborts
-	// the composition before assembling partial output. Review finding H5.
+	// the composition before assembling partial output.
 
 	// 1. Current month for ready_to_assign.
 	if err := ctx.Err(); err != nil {
@@ -832,7 +826,7 @@ func (c *Client) YnabStatus(ctx context.Context, _ *mcp.CallToolRequest, in Ynab
 			// YNAB stores debt as negative milliunits (owed). Flip sign
 			// for display. Clamp to 0 for credit-balance debt accounts
 			// (where the user paid more than they owe, creating a
-			// positive credit) — review finding B4. YnabDebtSnapshot
+			// positive credit). YnabDebtSnapshot
 			// already does this; YnabStatus must match.
 			owed := -a.Balance.Milliunits
 			if owed < 0 {
@@ -867,18 +861,11 @@ func (c *Client) YnabStatus(ctx context.Context, _ *mcp.CallToolRequest, in Ynab
 		}
 	}
 
-	// Days since last reconciled. list_accounts uses the output Account
-	// type which doesn't include last_reconciled_at — need to read it
-	// from the wire via a second call or extend Account. Extend Account
-	// to carry the field.
-	//
-	// For now, compute via a fresh list_accounts call that we re-parse
-	// via a direct doJSON path. Simpler: extend the Account output type
-	// to include last_reconciled_at (done in this commit).
+	// Days since last reconciled, read from Account.LastReconciledAt.
 	// Reconciliation tracking applies to on-budget accounts only.
 	// Off-budget tracking accounts (investments, assets the user is
 	// merely monitoring) are not reconciled in the YNAB sense, so
-	// including them here produces noise. Review finding M7.
+	// including them here produces noise.
 	today := asOf
 	for _, a := range accOut.Accounts {
 		if !a.OnBudget {
@@ -891,8 +878,7 @@ func (c *Client) YnabStatus(ctx context.Context, _ *mcp.CallToolRequest, in Ynab
 		if a.LastReconciledAt != nil {
 			// Normalize both endpoints to a calendar date before
 			// subtracting so a reconciliation at 23:00 UTC and a call at
-			// 01:00 UTC the next day report "1 day", not "0". Review
-			// finding M16.
+			// 01:00 UTC the next day report "1 day", not "0".
 			daysVal := daysBetween(*a.LastReconciledAt, today)
 			if daysVal < 0 {
 				daysVal = 0
@@ -904,8 +890,8 @@ func (c *Client) YnabStatus(ctx context.Context, _ *mcp.CallToolRequest, in Ynab
 
 	// Scheduled next 7 days: expand recurrences via the iterator.
 	// FrequencyOccurrences treats the window as inclusive on both ends,
-	// so +6 days produces a 7-day window [today, today+6]. Previously
-	// this used +7 which silently gave 8 calendar days. Review finding M4.
+	// so +6 days produces a 7-day window [today, today+6]; +7 would give
+	// 8 calendar days.
 	windowStart := dateOnly(today)
 	windowEnd := windowStart.AddDate(0, 0, 6)
 	var totalOutflowMu, totalInflowMu int64
@@ -914,9 +900,8 @@ func (c *Client) YnabStatus(ctx context.Context, _ *mcp.CallToolRequest, in Ynab
 		parsedDate, err := time.Parse("2006-01-02", s.DateNext)
 		if err != nil {
 			// Surface the drop as a count on the output. A silently
-			// skipped malformed row previously meant a real bill could
-			// vanish from the Sunday dashboard with no signal. Review
-			// finding H6.
+			// skipped malformed row would let a real bill vanish from
+			// the dashboard with no signal.
 			malformedCount++
 			continue
 		}
@@ -955,8 +940,8 @@ func (c *Client) YnabStatus(ctx context.Context, _ *mcp.CallToolRequest, in Ynab
 // unapproved, and newly-overspent categories for the current 7-day
 // window plus the prior 7-day window.
 type YnabWeeklyCheckinInput struct {
-	PlanID    string `json:"plan_id" jsonschema:"YNAB plan id, or 'last-used' / 'default'"`
-	AsOfDate  string `json:"as_of_date,omitempty" jsonschema:"end of the period to compare (YYYY-MM-DD); defaults to today (UTC)"`
+	PlanID   string `json:"plan_id" jsonschema:"YNAB plan id, or 'last-used' / 'default'"`
+	AsOfDate string `json:"as_of_date,omitempty" jsonschema:"end of the period to compare (YYYY-MM-DD); defaults to today (UTC)"`
 }
 
 // PeriodRange is a [start, end] inclusive date range in ISO format.
@@ -982,7 +967,7 @@ type CategoryOverspendEntry struct {
 	Overspend  Money  `json:"overspend,omitempty"`
 }
 
-// YnabWeeklyCheckinOutput is the ritual response.
+// YnabWeeklyCheckinOutput is the check-in response.
 type YnabWeeklyCheckinOutput struct {
 	Period         PeriodRange        `json:"period"`
 	PriorPeriod    PeriodRange        `json:"prior_period"`
@@ -1012,7 +997,7 @@ func (c *Client) YnabWeeklyCheckin(ctx context.Context, _ *mcp.CallToolRequest, 
 	if err := validatePlanID(in.PlanID); err != nil {
 		return nil, YnabWeeklyCheckinOutput{}, err
 	}
-	// Check for caller cancellation up-front. Review finding L13.
+	// Check for caller cancellation up-front.
 	if err := ctx.Err(); err != nil {
 		return nil, YnabWeeklyCheckinOutput{}, err
 	}
@@ -1047,8 +1032,7 @@ func (c *Client) YnabWeeklyCheckin(ctx context.Context, _ *mcp.CallToolRequest, 
 
 	// Each sub-call below is preceded by a ctx.Err() gate so a
 	// mid-sequence cancellation (client hung up, per-request deadline)
-	// aborts the composition before assembling partial output. Review
-	// finding H5.
+	// aborts the composition before assembling partial output.
 
 	// Fetch transactions from priorStart onward in a single call via the
 	// aggregation path so the 500-row LLM-context trim doesn't silently
@@ -1138,7 +1122,7 @@ func (c *Client) YnabWeeklyCheckin(ctx context.Context, _ *mcp.CallToolRequest, 
 	// always the first of the month in ISO format (YYYY-MM-01); compose
 	// via "2006-01" + "-01" — the plain concat is cleaner than
 	// fmt.Sprintf and correct because Go's time format "2006-01" is
-	// unambiguously year-month. Review finding L10.
+	// unambiguously year-month.
 	currentMonthDate := asOf.Format("2006-01") + "-01"
 	priorMonthDate := asOf.AddDate(0, -1, 0).Format("2006-01") + "-01"
 
@@ -1156,7 +1140,7 @@ func (c *Client) YnabWeeklyCheckin(ctx context.Context, _ *mcp.CallToolRequest, 
 	// yet, and refusing to run the check in that case would make the
 	// tool unusable on day 1. Treat 404 as empty prior month and
 	// continue; the month-over-month comparison simply reports every
-	// current-month overspend as "newly overspent". Review finding M5.
+	// current-month overspend as "newly overspent".
 	_, priorMonthOut, err := c.GetMonth(ctx, nil, GetMonthInput{PlanID: in.PlanID, Month: priorMonthDate})
 	if err != nil && !isNotFound(err) {
 		return nil, YnabWeeklyCheckinOutput{}, sanitizedErr(err)
@@ -1190,7 +1174,7 @@ func (c *Client) YnabWeeklyCheckin(ctx context.Context, _ *mcp.CallToolRequest, 
 
 	// age_of_money delta (month-granular; nil if either month's value
 	// isn't available). Uses *int comparison so legitimate zeros are
-	// distinguishable from "YNAB returned null" — review finding B3/M3.
+	// distinguishable from "YNAB returned null".
 	if curMonthOut.AgeOfMoney != nil && priorMonthOut.AgeOfMoney != nil {
 		delta := *curMonthOut.AgeOfMoney - *priorMonthOut.AgeOfMoney
 		out.AgeOfMoneyDeltaDays = &delta
@@ -1204,16 +1188,16 @@ func (c *Client) YnabWeeklyCheckin(ctx context.Context, _ *mcp.CallToolRequest, 
 // ============================================================================
 
 // YnabSpendingCheckInput describes a spending check against a budget.
-// The eating-plan audit shape: category set + date range + budget amount,
-// with an optional "except these payees" escape hatch (e.g. exclude
-// Chipotle on date nights).
+// Shape: category set + date range + budget amount, with an optional
+// "except these payees" escape hatch (e.g. exclude a payee you budget
+// for separately).
 type YnabSpendingCheckInput struct {
 	PlanID           string   `json:"plan_id" jsonschema:"YNAB plan id, or 'last-used' / 'default'"`
 	CategoryIDs      []string `json:"category_ids" jsonschema:"one or more category ids to include in the spending total. Pass a single category or a group (Groceries + Restaurants + Coffee) — the tool sums across all of them."`
 	StartDate        string   `json:"start_date" jsonschema:"inclusive start of the date range (YYYY-MM-DD)"`
 	EndDate          string   `json:"end_date" jsonschema:"inclusive end of the date range (YYYY-MM-DD)"`
 	BudgetMilliunits int64    `json:"budget_milliunits" jsonschema:"spending limit for the date range in milliunits (positive)"`
-	ExcludedPayeeIDs []string `json:"excluded_payee_ids,omitempty" jsonschema:"optional list of payee ids to exclude from the sum (e.g. 'Chipotle' on date nights). Use list_payees with name_contains to find payee ids."`
+	ExcludedPayeeIDs []string `json:"excluded_payee_ids,omitempty" jsonschema:"optional list of payee ids to exclude from the sum (e.g. a payee you budget for separately). Use list_payees with name_contains to find payee ids."`
 }
 
 // YnabSpendingCheckOutput reports the result of the spending check.
@@ -1224,15 +1208,15 @@ type YnabSpendingCheckInput struct {
 // VerdictUnavailableReason explains why the tool refuses to give a
 // verdict on incomplete data.
 type YnabSpendingCheckOutput struct {
-	OnPlan                   *bool         `json:"on_plan,omitempty" jsonschema:"present only when the answer is reliable: true if actual <= budget, false if actual > budget. Absent when Truncated=true."`
-	ActualMilliunits         int64         `json:"actual_milliunits" jsonschema:"net spending in the scope (positive = net outflow, negative = net inflow from refunds)"`
-	BudgetMilliunits         int64         `json:"budget_milliunits"`
-	DeltaMilliunits          int64         `json:"delta_milliunits" jsonschema:"actual - budget. Positive = over budget, negative = under budget. May be unreliable when Truncated=true."`
-	TransactionCount         int           `json:"transaction_count"`
-	OffendingTransactions    []Transaction `json:"offending_transactions,omitempty" jsonschema:"populated only when actual > budget AND not truncated: the top contributors sorted by amount descending. Capped at offending_transactions_capped_at entries to keep MCP payloads small."`
-	OffendingTransactionsCappedAt int      `json:"offending_transactions_capped_at,omitempty" jsonschema:"per-response cap applied to offending_transactions (present only when the cap was actually hit)"`
-	Truncated                bool          `json:"truncated,omitempty" jsonschema:"true when at least one category fetch exceeded the internal 50000-row safety ceiling. When true, OnPlan is absent and numeric fields are lower bounds."`
-	VerdictUnavailableReason string        `json:"verdict_unavailable_reason,omitempty" jsonschema:"populated only when Truncated=true; explains why on_plan cannot be given"`
+	OnPlan                        *bool         `json:"on_plan,omitempty" jsonschema:"present only when the answer is reliable: true if actual <= budget, false if actual > budget. Absent when Truncated=true."`
+	ActualMilliunits              int64         `json:"actual_milliunits" jsonschema:"net spending in the scope (positive = net outflow, negative = net inflow from refunds)"`
+	BudgetMilliunits              int64         `json:"budget_milliunits"`
+	DeltaMilliunits               int64         `json:"delta_milliunits" jsonschema:"actual - budget. Positive = over budget, negative = under budget. May be unreliable when Truncated=true."`
+	TransactionCount              int           `json:"transaction_count"`
+	OffendingTransactions         []Transaction `json:"offending_transactions,omitempty" jsonschema:"populated only when actual > budget AND not truncated: the top contributors sorted by amount descending. Capped at offending_transactions_capped_at entries to keep MCP payloads small."`
+	OffendingTransactionsCappedAt int           `json:"offending_transactions_capped_at,omitempty" jsonschema:"per-response cap applied to offending_transactions (present only when the cap was actually hit)"`
+	Truncated                     bool          `json:"truncated,omitempty" jsonschema:"true when at least one category fetch exceeded the internal 50000-row safety ceiling. When true, OnPlan is absent and numeric fields are lower bounds."`
+	VerdictUnavailableReason      string        `json:"verdict_unavailable_reason,omitempty" jsonschema:"populated only when Truncated=true; explains why on_plan cannot be given"`
 }
 
 // maxOffendingTransactions caps the number of over-budget transactions
@@ -1240,7 +1224,6 @@ type YnabSpendingCheckOutput struct {
 // Transaction entry this keeps the worst-case MCP payload under ~15 KB
 // per call — enough for "these are the trips that put you over" while
 // preventing a 50K-row ceiling hit from producing a ~15 MB response.
-// Review finding M6.
 const maxOffendingTransactions = 50
 
 // YnabSpendingCheck aggregates spending across one or more categories
@@ -1270,7 +1253,7 @@ func (c *Client) YnabSpendingCheck(ctx context.Context, _ *mcp.CallToolRequest, 
 	// and issues one HTTP call per entry, so a single bad id buried in
 	// the middle would otherwise succeed on N calls and then blow up on
 	// the (N+1)th — the aggregation would already be mid-flight. Fail
-	// closed at the boundary. Review finding on broader UUID validation.
+	// closed at the boundary.
 	for i, id := range in.CategoryIDs {
 		if err := validateEntityID(fmt.Sprintf("category_ids[%d]", i), id); err != nil {
 			return nil, YnabSpendingCheckOutput{}, err
@@ -1286,7 +1269,7 @@ func (c *Client) YnabSpendingCheck(ctx context.Context, _ *mcp.CallToolRequest, 
 	// (YNAB has no batch endpoint) and each call consumes a rate-limit
 	// token, so a 50-category call could block for minutes. 20 is a
 	// generous ceiling for realistic "did I stay on my food budget?"
-	// use cases while preventing pathological inputs. Review finding M4.
+	// use cases while preventing pathological inputs.
 	const maxCategoryIDs = 20
 	if len(in.CategoryIDs) > maxCategoryIDs {
 		return nil, YnabSpendingCheckOutput{}, fmt.Errorf(
@@ -1312,7 +1295,7 @@ func (c *Client) YnabSpendingCheck(ctx context.Context, _ *mcp.CallToolRequest, 
 	// Build the excluded-payee set. Skip empty strings: payeeIDForTransaction
 	// returns "" for rows without a payee_id (subtransactions, starting
 	// balances, etc.), and a literal "" in the exclusion set would
-	// silently drop all of them. Review finding M3.
+	// silently drop all of them.
 	excluded := make(map[string]struct{}, len(in.ExcludedPayeeIDs))
 	for _, id := range in.ExcludedPayeeIDs {
 		if id == "" {
@@ -1329,8 +1312,7 @@ func (c *Client) YnabSpendingCheck(ctx context.Context, _ *mcp.CallToolRequest, 
 	// category in typical YNAB response time). YNAB does not expose a
 	// batch category-scoped transaction endpoint; parallelizing would
 	// risk hitting the per-token rate limit mid-call. Callers that need
-	// aggressive latency should pass fewer categories at a time. Review
-	// finding M9.
+	// aggressive latency should pass fewer categories at a time.
 	//
 	// De-dupe by
 	// transaction id: a split transaction might have one subtransaction
@@ -1340,7 +1322,7 @@ func (c *Client) YnabSpendingCheck(ctx context.Context, _ *mcp.CallToolRequest, 
 	// subtransaction with its own unique id, not the parent's), so
 	// natural de-dup by Transaction.ID is correct. A single parent
 	// transaction entirely within one category contributes exactly one
-	// row. Review finding M6.
+	// row.
 	seen := make(map[string]Transaction)
 	var anyTruncated bool
 	for _, catID := range in.CategoryIDs {
@@ -1417,7 +1399,7 @@ func (c *Client) YnabSpendingCheck(ctx context.Context, _ *mcp.CallToolRequest, 
 				}
 				return ai > aj
 			})
-			// Cap the offending transaction list (review finding M6).
+			// Cap the offending transaction list.
 			// The sorted-by-absolute-amount-descending order guarantees
 			// that the top-N kept entries are the ones that contributed
 			// most to the overspend.
@@ -1453,21 +1435,21 @@ func payeeIDForTransaction(t Transaction) string {
 // ============================================================================
 
 // WaterfallTier is one level of the user's assignment priority waterfall.
-// The skill computes `need_milliunits` per category from its own config
+// The caller computes `need_milliunits` per category from its own config
 // (goal targets, user rules, last month's budgeted, etc.) and passes
 // the result in — the MCP performs pure allocation math with no
 // inference about what "need" means.
 type WaterfallTier struct {
-	Name            string               `json:"name" jsonschema:"tier name for display, e.g. 'Immediate Obligations'"`
-	StopIfUnfunded  bool                 `json:"stop_if_unfunded,omitempty" jsonschema:"if true, the waterfall stops allocating to subsequent tiers when this tier's needs cannot be fully funded. Default false: underfunded tiers are partially allocated and the waterfall continues."`
-	Categories      []WaterfallCategory  `json:"categories" jsonschema:"the categories in this tier with their individual need amounts"`
+	Name           string              `json:"name" jsonschema:"tier name for display, e.g. 'Immediate Obligations'"`
+	StopIfUnfunded bool                `json:"stop_if_unfunded,omitempty" jsonschema:"if true, the waterfall stops allocating to subsequent tiers when this tier's needs cannot be fully funded. Default false: underfunded tiers are partially allocated and the waterfall continues."`
+	Categories     []WaterfallCategory `json:"categories" jsonschema:"the categories in this tier with their individual need amounts"`
 }
 
 // WaterfallCategory is one category in a tier, with the amount the
-// skill says this category needs allocated in the current cycle.
+// caller says this category needs allocated in the current cycle.
 type WaterfallCategory struct {
 	CategoryID     string `json:"category_id" jsonschema:"YNAB category id (UUID)"`
-	NeedMilliunits int64  `json:"need_milliunits" jsonschema:"amount the skill says this category needs allocated in this waterfall pass (must be non-negative)"`
+	NeedMilliunits int64  `json:"need_milliunits" jsonschema:"amount the caller says this category needs allocated in this waterfall pass (must be non-negative)"`
 }
 
 // YnabWaterfallAssignmentInput asks the MCP to walk a priority waterfall
@@ -1476,14 +1458,14 @@ type WaterfallCategory struct {
 // output to the user; if approved, the LLM then issues
 // update_category_budgeted calls.
 type YnabWaterfallAssignmentInput struct {
-	PlanID                  string          `json:"plan_id" jsonschema:"YNAB plan id, or 'last-used' / 'default'"`
-	IncomingAmountMilliunits int64          `json:"incoming_amount_milliunits" jsonschema:"amount to allocate across the waterfall (milliunits, non-negative)"`
-	PriorityTiers           []WaterfallTier `json:"priority_tiers" jsonschema:"tiers in priority order: the first tier is funded first, then the second, etc."`
-	Month                   string          `json:"month,omitempty" jsonschema:"month to read current budgeted/balance from for the output. ISO month (YYYY-MM-01) or 'current'. Defaults to 'current'."`
+	PlanID                   string          `json:"plan_id" jsonschema:"YNAB plan id, or 'last-used' / 'default'"`
+	IncomingAmountMilliunits int64           `json:"incoming_amount_milliunits" jsonschema:"amount to allocate across the waterfall (milliunits, non-negative)"`
+	PriorityTiers            []WaterfallTier `json:"priority_tiers" jsonschema:"tiers in priority order: the first tier is funded first, then the second, etc."`
+	Month                    string          `json:"month,omitempty" jsonschema:"month to read current budgeted/balance from for the output. ISO month (YYYY-MM-01) or 'current'. Defaults to 'current'."`
 }
 
 // WaterfallAllocation is one proposed per-category assignment in the
-// output. new_budgeted is the value the skill should pass to
+// output. new_budgeted is the value the caller should pass to
 // update_category_budgeted if the user approves.
 type WaterfallAllocation struct {
 	TierName             string `json:"tier_name"`
@@ -1503,23 +1485,23 @@ type WaterfallTierSummary struct {
 	ShortBy   Money  `json:"short_by" jsonschema:"needed - allocated; zero when the tier was fully funded"`
 }
 
-// YnabWaterfallAssignmentOutput is the proposed plan for the skill/LLM
+// YnabWaterfallAssignmentOutput is the proposed plan for the caller/LLM
 // to present and (optionally) execute.
 type YnabWaterfallAssignmentOutput struct {
-	Incoming             Money                  `json:"incoming"`
-	ProposedAllocations  []WaterfallAllocation  `json:"proposed_allocations"`
-	TierSummary          []WaterfallTierSummary `json:"tier_summary"`
-	Remainder            Money                  `json:"remainder" jsonschema:"amount left over after the waterfall completed; the skill decides whether to park it in Ready-to-Assign or on a further tier"`
+	Incoming            Money                  `json:"incoming"`
+	ProposedAllocations []WaterfallAllocation  `json:"proposed_allocations"`
+	TierSummary         []WaterfallTierSummary `json:"tier_summary"`
+	Remainder           Money                  `json:"remainder" jsonschema:"amount left over after the waterfall completed; the caller decides whether to park it in Ready-to-Assign or on a further tier"`
 	// Warnings surfaces non-fatal issues the caller should see — e.g.
 	// category_ids that were not present in the month snapshot (hidden,
 	// deleted, renamed, or typo). Such categories are skipped entirely
 	// (no allocation, no need counted) so they cannot cause an update
-	// that zeros out an existing budgeted value. Review nit.
+	// that zeros out an existing budgeted value.
 	Warnings []string `json:"warnings,omitempty"`
 }
 
 // YnabWaterfallAssignment walks the waterfall and returns proposed
-// allocations. Zero writes to YNAB; the skill calls update_category_budgeted
+// allocations. Zero writes to YNAB; the caller calls update_category_budgeted
 // separately if the user approves.
 func (c *Client) YnabWaterfallAssignment(ctx context.Context, _ *mcp.CallToolRequest, in YnabWaterfallAssignmentInput) (*mcp.CallToolResult, YnabWaterfallAssignmentOutput, error) {
 	if err := validatePlanID(in.PlanID); err != nil {
@@ -1584,8 +1566,7 @@ func (c *Client) YnabWaterfallAssignment(ctx context.Context, _ *mcp.CallToolReq
 				// alloc (which would overwrite an existing budgeted
 				// value with just the increment on downstream
 				// update_category_budgeted). Emit a warning so the
-				// skill can surface the typo/hidden-category. Review
-				// nit.
+				// caller can surface the typo/hidden-category.
 				warnings = append(warnings, fmt.Sprintf(
 					"tier %q: category_id %q not present in month snapshot (hidden, deleted, or typo) — skipped entirely; no allocation recorded",
 					tier.Name, cat.CategoryID))

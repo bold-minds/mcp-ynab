@@ -26,11 +26,10 @@ jobs:
       # Install syft so GoReleaser's sboms: stanza can produce CycloneDX
       # SBOMs per archive. Without this step the first tag push fails
       # with "syft: not found" because the hosted runner image does not
-      # ship syft. Pinned to the v0.17.8 release of the sbom-action
-      # download helper to match the rest of the workflow's supply-chain
-      # discipline. Review finding H8.
+      # ship syft. Pinned by commit SHA, like every other action in this
+      # workflow.
       - name: Install syft
-        uses: anchore/sbom-action/download-syft@e22c389904149dbc22b58101806040fa8d37a610  # v0.17.8
+        uses: anchore/sbom-action/download-syft@e22c389904149dbc22b58101806040fa8d37a610  # v0.24.0
 
       - name: Log in to GHCR
         uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121  # v4.1.0
@@ -45,7 +44,7 @@ jobs:
           distribution: goreleaser
           # Pin the GoReleaser binary to an explicit v2.x version
           # instead of "latest" so a release run cannot silently adopt
-          # a new major line. Review finding H7.
+          # a new major line.
           version: "~> v2"
           args: release --clean
         env:

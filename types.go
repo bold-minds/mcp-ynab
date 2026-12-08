@@ -8,8 +8,7 @@
 //   2. Output types (exported) that are returned to MCP clients. These are
 //      deliberately trimmed to the fields an LLM is likely to reason about.
 //      Monetary fields are Money (int64 + pre-formatted decimal string) —
-//      float64 is never used for currency in this codebase per the security
-//      brief.
+//      float64 is never used for currency in this codebase.
 //
 // When in doubt, prefer NOT exposing a field. New fields can be added later;
 // removing them is a breaking change.
@@ -36,8 +35,7 @@ type wirePlan struct {
 	LastMonth      string     `json:"last_month,omitempty"`
 	// Deleted tombstones are included in the YNAB /budgets response for
 	// users who have deleted a plan from the app; filtering them out
-	// matches ListAccounts/ListCategories behavior. Review finding on
-	// ListPlans deleted filter.
+	// matches ListAccounts/ListCategories behavior.
 	Deleted bool `json:"deleted"`
 }
 
@@ -285,7 +283,6 @@ type Transaction struct {
 //
 // AgeOfMoney is a pointer so that a legitimate age_of_money=0 (new plan,
 // rebuilt plan) is distinguishable from "YNAB returned null" at this field.
-// Review finding B3/M3.
 type MonthSummary struct {
 	Month        string `json:"month" jsonschema:"the month in YYYY-MM-01 format"`
 	Note         string `json:"note,omitempty"`
@@ -325,7 +322,7 @@ type ScheduledTransaction struct {
 // YNAB's wire format. A brand-new or rebuilt plan legitimately has
 // age_of_money=0; without nullability, ynab_weekly_checkin can't tell
 // that case apart from "YNAB hasn't computed it yet" and would silently
-// suppress the delta. Review finding B3/M3.
+// suppress the delta.
 type Month struct {
 	Month        string     `json:"month" jsonschema:"the month in YYYY-MM-01 format"`
 	Note         string     `json:"note,omitempty"`

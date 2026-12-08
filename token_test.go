@@ -127,8 +127,7 @@ func TestToken_RedactsViaLog(t *testing.T) {
 // the codebase from log.Printf to log/slog and discovering that slog's
 // default %v handler would emit the raw token. Token's fmt.Formatter
 // and fmt.Stringer impls short-circuit both text and JSON slog handlers;
-// this test locks that behavior in. Review nit on missing slog redaction
-// test.
+// this test locks that behavior in.
 func TestToken_RedactsViaSlog(t *testing.T) {
 	t.Parallel()
 	tok := NewToken(leakSentinel)

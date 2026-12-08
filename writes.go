@@ -99,8 +99,7 @@ func checkAmountBound(amount, override int64) error {
 	}
 	// Message wording matches the <= boundary check above: "exceeds"
 	// describes values strictly greater than the threshold (|amount| >
-	// amountBoundMilliunits). The boundary itself is a pass. Review
-	// nit about message/operator alignment.
+	// amountBoundMilliunits). The boundary itself is a pass.
 	return fmt.Errorf(
 		"amount %d milliunits exceeds the %d milliunit safety threshold; "+
 			"to confirm, re-invoke with amount_override_milliunits set to exactly %d",
@@ -116,11 +115,12 @@ func checkAmountBound(amount, override int64) error {
 //  2. Call req.Session.Elicit(...).
 //  3. If elicit returns an error:
 //     - context.Canceled or context.DeadlineExceeded: the CALLER's context
-//       was cancelled; abort the write (the user hung up or we timed out).
+//     was cancelled; abort the write (the user hung up or we timed out).
 //     - any other error: treat as "client does not support elicitation",
-//       log to stderr, and return nil. The env-var gate is the whole
-//       defense for clients that cannot prompt the user. This is the
-//       graceful-degradation path the brief specifies.
+//     log to stderr, and return nil. The env-var gate is the whole
+//     defense for clients that cannot prompt the user. Failing the write
+//     instead would make every write tool unusable on those clients,
+//     and the operator has already opted in with YNAB_ALLOW_WRITES=1.
 //  4. If elicit returns action="accept", proceed.
 //  5. If elicit returns action="decline" or "cancel", return an error so
 //     the handler aborts the write.
@@ -169,8 +169,8 @@ func elicitConfirmation(ctx context.Context, session *mcp.ServerSession, message
 		}
 		// Any other error: treat as "client does not support
 		// elicitation". Log to stderr and proceed — the env-var gate is
-		// the whole defense in that mode. The brief explicitly specifies
-		// graceful degradation.
+		// the whole defense in that mode, so writes still work on clients
+		// that cannot prompt the user.
 		logElicitationUnsupported(err)
 		return nil
 	}

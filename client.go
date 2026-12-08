@@ -28,8 +28,8 @@ const (
 	ynabHost = "api.ynab.com"
 
 	// ynabBaseURL is a compile-time constant. We never accept a runtime
-	// override; the brief explicitly warns against a configurable base URL
-	// that could accept http:// or a non-YNAB host.
+	// override: a configurable base URL could be pointed at http:// or a
+	// non-YNAB host and would send the bearer token there.
 	ynabBaseURL = "https://api.ynab.com/v1"
 
 	// keyringService is the service name under which the token is stored
@@ -87,7 +87,7 @@ func loadToken() (Token, error) {
 		return NewToken(raw), nil
 	}
 	if path := os.Getenv("YNAB_API_TOKEN_FILE"); path != "" {
-		// Bounded read — see maxTokenFileBytes doc. Review finding M5.
+		// Bounded read — see maxTokenFileBytes doc.
 		f, err := os.Open(path) // #nosec G304,G703 -- path is from trusted env var YNAB_API_TOKEN_FILE, not user input
 		if err != nil {
 			return Token{}, fmt.Errorf("read YNAB_API_TOKEN_FILE: %w", err)
@@ -111,8 +111,7 @@ func loadToken() (Token, error) {
 	//  - other keyring error: the keyring is unavailable (D-Bus down,
 	//    Keychain locked, user cancelled). Surface the underlying error
 	//    so the user can fix the keyring rather than entering an
-	//    onboarding loop that keeps saying "no token found". Review
-	//    finding on client.go:85 loadToken.
+	//    onboarding loop that keeps saying "no token found".
 	//  - success but empty: explicit "keyring entry is empty" message.
 	raw, err := keyring.Get(keyringService, keyringUser)
 	if err == nil {
@@ -196,11 +195,10 @@ type Client struct {
 	// always populate these; the test-only testClient helper leaves them
 	// nil so each test sees fresh state.
 	//
-	// Scope is intentionally narrow per the v0.2 brief's A4 decision:
-	// only the two high-volume list endpoints. list_categories,
-	// list_plans, list_months, and get_month do NOT get delta sync in
-	// v0.2 because their responses are small and the added complexity
-	// is not justified.
+	// Scope is intentionally narrow: only the two high-volume list
+	// endpoints. list_categories, list_plans, list_months, and get_month
+	// do NOT get delta sync because their responses are small and the
+	// added complexity is not justified.
 	accountsDelta     *deltaCache[wireAccount]
 	transactionsDelta *deltaCache[wireTransaction]
 }
@@ -228,7 +226,7 @@ func NewClient(token Token) (*Client, error) {
 			// the location. The URL is safe to log — our code never puts
 			// secrets in URLs, so req.URL contains no tokens. The error
 			// returned to the MCP client remains status-only via
-			// apiError. Review finding L2.
+			// apiError.
 			CheckRedirect: logAndRefuseRedirect,
 		},
 		token:             token,
@@ -264,11 +262,10 @@ func (c *Client) doJSON(ctx context.Context, path string, query url.Values, out 
 // decoded from the response body; callers may pass nil if they do not need
 // the response (e.g. for write tools that only care about success).
 func (c *Client) doJSONWithBody(ctx context.Context, method, path string, query url.Values, body, out any) error {
-	// Tighten the absolute-URL guard: strings.Contains(path, "://") missed
+	// Absolute-URL guard: strings.Contains(path, "://") alone misses
 	// "//evil.com", "?evil.com", fragment-only forms, and CRLF-smuggled
 	// headers. Require the path to start with "/" and contain no
-	// scheme-relative or control characters. Review finding on
-	// doJSONWithBody absolute-URL check.
+	// scheme-relative or control characters.
 	if path == "" || path[0] != '/' || strings.HasPrefix(path, "//") ||
 		strings.ContainsAny(path, "\r\n") || strings.Contains(path, "://") {
 		return errors.New("ynab: absolute URL not allowed")
@@ -327,9 +324,9 @@ func (c *Client) doJSONWithBody(ctx context.Context, method, path string, query 
 
 	// Read one byte past the cap so we can distinguish "response at cap"
 	// (exactly maxResponseBytes) from "response truncated by cap". A silent
-	// truncation produced an "unexpected end of JSON input" error with no
-	// indication the cap fired, leaving operators chasing a phantom YNAB
-	// bug. Review finding on client.go:313.
+	// truncation would produce an "unexpected end of JSON input" error with
+	// no indication the cap fired, leaving operators chasing a phantom YNAB
+	// bug.
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
 		return fmt.Errorf("ynab: read response: %w", err)
@@ -351,7 +348,7 @@ func (c *Client) doJSONWithBody(ctx context.Context, method, path string, query 
 // is returned as-is, and it logs the refused target URL for operators.
 // The target URL is passed through sanitize() in case an attacker
 // controlled a redirect Location field containing bearer-shaped text
-// (e.g. a reflected query param). Review findings on client.go:218.
+// (e.g. a reflected query param).
 func logAndRefuseRedirect(req *http.Request, _ []*http.Request) error {
 	if req != nil && req.URL != nil {
 		// Cap the logged URL length so a giant attacker-controlled

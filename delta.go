@@ -8,11 +8,12 @@
 // since the last fetch. The handler then merges the deltas into the
 // cached set and returns the merged view to the caller.
 //
-// Scope (per v0.2 brief, A4 decision):
+// Scope:
 //
-//   - Delta sync applies ONLY to unfiltered read endpoints:
-//     list_accounts, list_categories, list_plans, get_month, and
-//     list_transactions with no filter arguments.
+//   - Delta sync applies ONLY to the two high-volume unfiltered read
+//     endpoints: list_accounts, and list_transactions with no scope or
+//     type filter. The other reads return small responses that do not
+//     justify the added complexity.
 //   - Filtered list_transactions (scoped by account/category/payee, or
 //     filtered by since_date/type) always does a full fetch. YNAB's
 //     documentation does not clearly specify delta semantics on filtered
@@ -22,7 +23,7 @@
 // Lifetime: in-memory only. The cache is tied to the process; it dies
 // when the MCP server child process exits. Nothing persists to disk.
 //
-// Memory bound (review finding L3): each per-plan entry is capped at
+// Memory bound: each per-plan entry is capped at
 // maxItemsPerPlanEntry entities. When a merge would push the count above
 // the cap, the cache flushes the entry (knowledge reset to 0) rather
 // than evicting individual items. The next read does a full refetch and
@@ -119,10 +120,9 @@ func (c *deltaCache[T]) merge(
 ) []T {
 	if c == nil {
 		// Return a fresh slice to match the caching path's contract
-		// (populated branch allocates, nil branch aliased caller's
-		// slice). Returning an alias here made callers silently mutate
-		// upstream state if they sorted or filtered the result in
-		// place. Review finding on delta.go:121 aliasing asymmetry.
+		// (the populated branch allocates). Returning an alias here
+		// would let callers silently mutate upstream state if they
+		// sorted or filtered the result in place.
 		out := make([]T, len(deltas))
 		copy(out, deltas)
 		return out
@@ -142,14 +142,12 @@ func (c *deltaCache[T]) merge(
 	// the existing full set without applying the out-of-order deltas is
 	// safer than re-emitting stale entities as "new" deltas. The guard
 	// INCLUDES newKnowledge == 0 because a zero after we have positive
-	// state is equally non-monotonic — the previous version bypassed 0
-	// and then partially applied deltas with a zeroed knowledge, leaking
-	// stale state. Review finding M1.
+	// state is equally non-monotonic — bypassing 0 would partially apply
+	// deltas with a zeroed knowledge and leak stale state.
 	if s.knowledge > 0 && newKnowledge < s.knowledge {
 		// Log the freeze so operators watching for "why does nothing
-		// seem to update" have a breadcrumb. Previously the regression
-		// was silent and the cache simply froze indefinitely. Review
-		// finding on delta.go:140 silent knowledge regression.
+		// seem to update" have a breadcrumb instead of a cache that
+		// silently stops changing.
 		log.Printf(
 			"ynab delta: server_knowledge regression for plan=%s (cached=%d, received=%d); "+
 				"returning cached full set without applying deltas",
@@ -180,10 +178,9 @@ func (c *deltaCache[T]) merge(
 	// Size cap: if the post-merge size would exceed the bound, return the
 	// merged set to this caller (so they get a correct full view instead
 	// of a mere delta slice) and then flush the cache entry so the NEXT
-	// call starts a fresh delta chain from knowledge=0. Previously this
-	// returned the raw deltas, which would silently give the caller only
-	// the incremental slice when a subsequent call had passed
-	// last_knowledge_of_server. Review findings M1 and L3.
+	// call starts a fresh delta chain from knowledge=0. Returning the raw
+	// deltas here would silently give the caller only the incremental
+	// slice when the call had passed last_knowledge_of_server.
 	if len(s.items) > maxItemsPerPlanEntry {
 		out := make([]T, 0, len(s.items))
 		for _, item := range s.items {

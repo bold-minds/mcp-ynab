@@ -196,7 +196,7 @@ func TestFrequency_DateOnlyNormalization(t *testing.T) {
 
 // TestFrequency_Monthly_Feb29LeapYear documents how monthly advancement
 // handles a Feb 29 date. Go's AddDate normalizes Feb 29 + 1 month to Mar
-// 29 (calendar-month semantics), not March 1. Review finding L1.
+// 29 (calendar-month semantics), not March 1.
 func TestFrequency_Monthly_Feb29LeapYear(t *testing.T) {
 	t.Parallel()
 	// Starting Feb 29, 2024 (leap year), advance monthly. First four
@@ -208,8 +208,7 @@ func TestFrequency_Monthly_Feb29LeapYear(t *testing.T) {
 // TestFrequency_Yearly_Feb29LeapYear documents the behavior on a yearly
 // schedule starting Feb 29 of a leap year. Go's AddDate normalizes Feb 29
 // + 1 year to Mar 1 (since Feb 2025 has only 28 days). The test locks the
-// current behavior so any future change is an explicit decision. Review
-// finding L2.
+// current behavior so any future change is an explicit decision.
 func TestFrequency_Yearly_Feb29LeapYear(t *testing.T) {
 	t.Parallel()
 	got := FrequencyOccurrences(d(2024, 2, 29), "yearly", d(2024, 2, 1), d(2028, 3, 31))
@@ -219,7 +218,6 @@ func TestFrequency_Yearly_Feb29LeapYear(t *testing.T) {
 }
 
 // TestFrequency_EveryOtherYear_Feb29LeapYear same for everyOtherYear.
-// Review finding L2.
 func TestFrequency_EveryOtherYear_Feb29LeapYear(t *testing.T) {
 	t.Parallel()
 	got := FrequencyOccurrences(d(2024, 2, 29), "everyOtherYear", d(2024, 1, 1), d(2030, 12, 31))
@@ -254,8 +252,7 @@ func TestFrequency_EnumValuesCovered(t *testing.T) {
 
 // TestFrequency_EnumValuesStaticCount locks in the expected count of
 // frequencies so any addition to the list requires an explicit test update.
-// Verified against the YNAB OpenAPI spec at v0.2 development time: 13
-// values.
+// The YNAB OpenAPI spec lists 13 values.
 func TestFrequency_EnumValuesStaticCount(t *testing.T) {
 	t.Parallel()
 	const expected = 13

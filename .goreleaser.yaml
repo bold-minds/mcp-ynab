@@ -7,13 +7,11 @@ project_name: mcp-ynab
 before:
   hooks:
     # `go mod verify` confirms go.sum hashes match the downloaded module
-    # cache; it does NOT mutate go.mod or go.sum at release time. The
-    # previous `go mod tidy` hook rewrote go.sum mid-release, which meant
-    # the artifact built from the release run could embed a sum set
-    # different from the committed tree. CI runs `go mod tidy && git
-    # diff --exit-code` on every PR to keep go.sum current, so the
-    # release hook was both racy and redundant. Review finding on
-    # goreleaser before.hooks tidy mutation.
+    # cache; it does NOT mutate go.mod or go.sum at release time. A
+    # `go mod tidy` hook here could rewrite go.sum mid-release, so the
+    # artifact could embed a sum set different from the committed tree.
+    # CI runs `go mod tidy && git diff --exit-code` on every PR to keep
+    # go.sum current.
     - go mod verify
 
 builds:
@@ -51,8 +49,7 @@ checksum:
 
 # Generate a CycloneDX SBOM per release archive so downstream consumers
 # can audit transitive dependencies without re-running `go list`. Supply
-# chain is in-scope per SECURITY.md. Review finding M14. Requires
-# syft to be available in the runner image; GoReleaser invokes it via
+# chain is in-scope per SECURITY.md. Requires syft to be available in the runner image; GoReleaser invokes it via
 # its default `sbom` integration.
 sboms:
   - id: archive

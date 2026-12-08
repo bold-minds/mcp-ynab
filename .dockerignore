@@ -1,5 +1,5 @@
 # .dockerignore — keep build-context minimal and prevent leaking dev-time
-# files into intermediate Docker layers. Review finding H9.
+# files into intermediate Docker layers.
 #
 # The final distroless image (see Dockerfile) is clean regardless of what
 # is COPYed in the builder stage, but the builder stage's layer is still

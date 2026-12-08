@@ -18,10 +18,10 @@ import (
 // as positive "owed" milliunits which this helper negates (YNAB stores
 // debt balances as negative).
 func ynabDebtAccountsHandler(accounts ...struct {
-	ID       string
-	Name     string
-	OwedMu   int64
-	Type     string
+	ID     string
+	Name   string
+	OwedMu int64
+	Type   string
 }) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -276,8 +276,8 @@ func TestDebtSnapshot_PerAccountWarningButSimulationConverges(t *testing.T) {
 	// B is overpaid in month 1: leftover ($100) rolls into remainingExtra
 	// and pays down A entirely in the same month, so the minimums-only
 	// projection (which YnabDebtSnapshot always runs first) converges
-	// deterministically. Previous test tolerated non-convergence — the
-	// tolerant branch was dead code. Review nit.
+	// deterministically, so the test does not need to tolerate
+	// non-convergence.
 	client, _ := testClient(t, ynabDebtAccountsHandler(
 		struct {
 			ID     string
@@ -318,8 +318,8 @@ func TestDebtSnapshot_PerAccountWarningButSimulationConverges(t *testing.T) {
 	}
 }
 
-// TestDebtSnapshot_AllZeroBalancesYieldsZeroMonths is the L8 regression.
-// If every debt account starts at zero, the simulation exits on the first
+// TestDebtSnapshot_AllZeroBalancesYieldsZeroMonths guards the all-zero
+// edge case. If every debt account starts at zero, the simulation exits on the first
 // allPaidOff() check with month=0 and produces DebtFreeDate == today.
 func TestDebtSnapshot_AllZeroBalancesYieldsZeroMonths(t *testing.T) {
 	// Clock override is atomic-safe (see clock.go) but we still avoid
@@ -574,8 +574,8 @@ func TestSpendingCheck_InputValidation(t *testing.T) {
 	}
 }
 
-// TestSpendingCheck_AggregationExceeds500RowLimit is the H1 regression test.
-// The public ListTransactions trims to 500 rows for LLM-context reasons.
+// TestSpendingCheck_AggregationExceeds500RowLimit guards the aggregation
+// path against the 500-row trim. The public ListTransactions trims to 500 rows for LLM-context reasons.
 // YnabSpendingCheck MUST NOT silently inherit that trim or it would report
 // wrong totals on categories with >500 matching transactions. This test
 // returns 600 matching rows and verifies the spending check sees all 600.
@@ -723,7 +723,7 @@ func TestWaterfall_PartialFundRunsOut(t *testing.T) {
 			{
 				Name: "Tier1",
 				Categories: []WaterfallCategory{
-					{CategoryID: testCategoryID, NeedMilliunits: 3_000_000}, // gets all $3M
+					{CategoryID: testCategoryID, NeedMilliunits: 3_000_000},    // gets all $3M
 					{CategoryID: testCategoryIDAlt, NeedMilliunits: 2_000_000}, // gets $0 (exhausted)
 				},
 			},
@@ -908,7 +908,7 @@ func statusHandler(withDebtConfig bool) http.HandlerFunc {
 			// A monthly rent scheduled for tomorrow + a weekly schedule
 			// for 2 days from now. Uses nowUTC() (not time.Now()) so a
 			// test that freezes the clock produces deterministic dates
-			// across midnight boundaries. Review finding H8.
+			// across midnight boundaries.
 			tomorrow := nowUTC().AddDate(0, 0, 1).Format("2006-01-02")
 			inTwoDays := nowUTC().AddDate(0, 0, 2).Format("2006-01-02")
 			body := `{"data":{"scheduled_transactions":[
@@ -1051,7 +1051,7 @@ func weeklyCheckinHandler(priorMonthOverspent bool) http.HandlerFunc {
 		case strings.Contains(p, "/months/2026-04-01"):
 			// Current month detail: Groceries overspent by $30 in both
 			// modes; priorMonthOverspent only varies the prior-month
-			// branch below. Review finding L9.
+			// branch below.
 			_, _ = w.Write([]byte(`{"data":{"month":{
 				"month":"2026-04-01","income":5000000,"budgeted":2500000,"activity":-2800000,"to_be_budgeted":0,"age_of_money":40,
 				"categories":[
@@ -1132,7 +1132,7 @@ func TestWeeklyCheckin_PeriodBoundariesAndDeltas(t *testing.T) {
 	}
 }
 
-// TestWeeklyCheckin_ExcludesTransfers is the H2 regression. A transfer
+// TestWeeklyCheckin_ExcludesTransfers guards transfer handling. A transfer
 // between two on-budget accounts creates two mirrored rows (one negative,
 // one positive). Both must be filtered out of income and outflow totals,
 // otherwise the user who moved $5K from checking to savings sees their
@@ -1182,9 +1182,8 @@ func TestWeeklyCheckin_ExcludesTransfers(t *testing.T) {
 	}
 }
 
-// TestStatus_UnapprovedCountDeduplicatesTransfers is the H3 regression.
-// An unapproved transfer appears as two rows; it should count as 1
-// pending cleanup item, not 2.
+// TestStatus_UnapprovedCountDeduplicatesTransfers: an unapproved transfer
+// appears as two rows; it should count as 1 unapproved transaction, not 2.
 func TestStatus_UnapprovedCountDeduplicatesTransfers(t *testing.T) {
 	t.Parallel()
 	client, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
@@ -1224,11 +1223,11 @@ func TestStatus_UnapprovedCountDeduplicatesTransfers(t *testing.T) {
 func TestCountUnapprovedExcludingTransferMirrors(t *testing.T) {
 	t.Parallel()
 	in := []Transaction{
-		{ID: "a"},                                               // real +1
-		{ID: "b"},                                               // real +1
+		{ID: "a"}, // real +1
+		{ID: "b"}, // real +1
 		{ID: "c-out", Amount: NewMoney(-5000), TransferAccountID: "x"}, // transfer out +1 (counted)
-		{ID: "c-in", Amount: NewMoney(5000), TransferAccountID: "y"},  // transfer in +0 (not counted)
-		{ID: "d-in", Amount: NewMoney(3000), TransferAccountID: "z"},  // transfer in alone +0
+		{ID: "c-in", Amount: NewMoney(5000), TransferAccountID: "y"},   // transfer in +0 (not counted)
+		{ID: "d-in", Amount: NewMoney(3000), TransferAccountID: "z"},   // transfer in alone +0
 		{ID: "e-out", Amount: NewMoney(-2000), TransferAccountID: "w"}, // transfer out alone +1
 	}
 	if got := countUnapprovedExcludingTransferMirrors(in); got != 4 {
@@ -1236,8 +1235,7 @@ func TestCountUnapprovedExcludingTransferMirrors(t *testing.T) {
 	}
 }
 
-// TestWeeklyCheckin_AgeOfMoneyDeltaDistinguishesZeroFromNull is the
-// B3/M3 regression. A legitimate age_of_money=0 (new plan) must produce
+// TestWeeklyCheckin_AgeOfMoneyDeltaDistinguishesZeroFromNull: a legitimate age_of_money=0 (new plan) must produce
 // a real delta, not be silently dropped. Conversely, age_of_money=null
 // on either side must leave the delta nil.
 func TestWeeklyCheckin_AgeOfMoneyDeltaDistinguishesZeroFromNull(t *testing.T) {
@@ -1320,7 +1318,7 @@ func TestWeeklyCheckin_AgeOfMoneyDeltaDistinguishesZeroFromNull(t *testing.T) {
 // TestWeeklyCheckin_CategoryResolvedFromOverspent exercises the resolved
 // branch: a category that was overspent in the prior month and is no longer
 // overspent in the current month should appear in
-// CategoriesResolvedFromOverspent. Review finding L10.
+// CategoriesResolvedFromOverspent.
 func TestWeeklyCheckin_CategoryResolvedFromOverspent(t *testing.T) {
 	t.Parallel()
 	client, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
@@ -1391,8 +1389,7 @@ func TestWeeklyCheckin_BadDateRejected(t *testing.T) {
 	}
 }
 
-// TestStatus_CreditBalanceOnDebtAccountClampsToZero is the B4 regression.
-// A user who overpays a credit card has a positive balance (a credit) on
+// TestStatus_CreditBalanceOnDebtAccountClampsToZero: a user who overpays a credit card has a positive balance (a credit) on
 // that debt account. YNAB stores it as a positive wire balance. The
 // status dashboard should display amount-owed as $0, NOT as a negative
 // number ("you owe negative fifty dollars" is nonsense).
@@ -1439,8 +1436,7 @@ func TestStatus_CreditBalanceOnDebtAccountClampsToZero(t *testing.T) {
 	}
 }
 
-// TestStatus_ContextCancelledShortCircuits is the L13 regression. A
-// pre-cancelled context must cause the tool to return ctx.Err()
+// TestStatus_ContextCancelledShortCircuits: a pre-cancelled context must cause the tool to return ctx.Err()
 // immediately without making any YNAB calls.
 func TestStatus_ContextCancelledShortCircuits(t *testing.T) {
 	t.Parallel()
@@ -1476,8 +1472,7 @@ func TestWeeklyCheckin_ContextCancelledShortCircuits(t *testing.T) {
 	}
 }
 
-// TestCreateTransaction_NowUTCOverridable is the L14 regression. The
-// package-level nowUTC function can be swapped in tests so date-default
+// TestCreateTransaction_NowUTCOverridable: the package-level nowUTC function can be swapped in tests so date-default
 // handlers produce deterministic output.
 func TestCreateTransaction_NowUTCOverridable(t *testing.T) {
 	// Clock override is atomic-safe; t.Setenv still requires no
@@ -1530,7 +1525,7 @@ func TestMonthlyInterestMilliunits(t *testing.T) {
 	if got != 10_000 {
 		t.Errorf("expected 10_000 milliunits ($10/mo on $1000 at 12%%), got %d", got)
 	}
-	// $22,400 at 27.15% → $506.80/mo (from brief verification).
+	// $22,400 at 27.15% → $506.80/mo (hand-computed reference value).
 	// 22_400_000 * 2715 / 120_000 = 506_800 milliunits = $506.800
 	got = monthlyInterestMilliunits(22_400_000, 2715)
 	if got != 506_800 {

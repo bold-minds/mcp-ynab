@@ -193,8 +193,8 @@ func TestDoJSON_401DoesNotLeakBearerToken(t *testing.T) {
 	}
 }
 
-// TestLogLeak_PathologicalRoundTripper is the adversarial test specified in
-// the security brief. A misbehaving HTTP transport returns a Go error whose
+// TestLogLeak_PathologicalRoundTripper is the adversarial token-leak test.
+// A misbehaving HTTP transport returns a Go error whose
 // .Error() string embeds the bearer token literally (simulating axios/reqwest
 // libraries that echo request config into error messages). Every tool's
 // error path — READS AND WRITES — must still produce an error string that
@@ -261,7 +261,7 @@ func TestLogLeak_PathologicalRoundTripper(t *testing.T) {
 			_, _, err := client.ListPayees(ctx, nil, ListPayeesInput{PlanID: testPlanID})
 			return err
 		}},
-		// Write tools (new in v0.2)
+		// Write tools
 		{"CreateTransaction", func() error {
 			_, _, err := client.CreateTransaction(ctx, emptyReq(), CreateTransactionInput{
 				PlanID: testPlanID, AccountID: testAccountID, AmountMilliunits: -1000, PayeeName: "X",
@@ -349,7 +349,7 @@ func TestLogLeak_WriteBodyNotEchoedInError(t *testing.T) {
 	if !strings.Contains(msg, "transport-error") {
 		t.Errorf("error should include the underlying transport message, got %q", msg)
 	}
-	// Hard assertion (review nit): the memo MUST NOT appear in the
+	// Hard assertion: the memo MUST NOT appear in the
 	// error surface. CreateTransaction's error wrapper
 	// (sanitizedErrWith) redacts in.Memo and in.PayeeName before the
 	// error leaves the handler, so even a pathological transport that
@@ -585,9 +585,9 @@ func TestDeltaSync_Accounts_FirstCallPopulatesCache(t *testing.T) {
 
 // TestDeltaSync_Transactions_UnfilteredOnly verifies that delta sync
 // applies to list_transactions on the main /transactions endpoint
-// regardless of since_date, but NOT to scope-filtered variants. Review
-// finding H2 also asserts here: an omitted since_date defaults to a
-// 90-day window to protect first-call size on multi-year plans.
+// regardless of since_date, but NOT to scope-filtered variants. It also
+// asserts that an omitted since_date defaults to a 90-day window to
+// protect first-call size on multi-year plans.
 func TestDeltaSync_Transactions_UnfilteredOnly(t *testing.T) {
 	t.Parallel()
 	var seenQueries []string
@@ -597,7 +597,7 @@ func TestDeltaSync_Transactions_UnfilteredOnly(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":{"server_knowledge": 500, "transactions": []}}`))
 	})
 
-	// Call 1: omitted since_date → H2 default (90d window), first call
+	// Call 1: omitted since_date → default 90-day window, first call
 	// so no cached knowledge.
 	_, _, _ = client.ListTransactions(context.Background(), nil, ListTransactionsInput{PlanID: testPlanID})
 	// Call 2: cache is now primed, omitted since_date → handler keeps
@@ -614,7 +614,7 @@ func TestDeltaSync_Transactions_UnfilteredOnly(t *testing.T) {
 		t.Fatalf("expected 4 requests, got %d", len(seenQueries))
 	}
 	if !strings.Contains(seenQueries[0], "since_date=") {
-		t.Errorf("call 1 should apply the H2 90-day default since_date, got %q", seenQueries[0])
+		t.Errorf("call 1 should apply the 90-day default since_date, got %q", seenQueries[0])
 	}
 	if strings.Contains(seenQueries[0], "last_knowledge_of_server") {
 		t.Errorf("call 1 should not send last_knowledge_of_server (cold cache), got %q", seenQueries[0])
@@ -633,7 +633,7 @@ func TestDeltaSync_Transactions_UnfilteredOnly(t *testing.T) {
 	}
 }
 
-// TestDoJSON_429RateLimitedResponse is the M11 regression. YNAB returns
+// TestDoJSON_429RateLimitedResponse covers the rate-limit path. YNAB returns
 // HTTP 429 when the caller exceeds the per-token rate limit; our error
 // wrapping must (a) surface the status code, (b) surface YNAB's "name"
 // field for the LLM to act on, and (c) never echo the token in the error

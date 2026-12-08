@@ -30,6 +30,13 @@ jobs:
           go mod tidy
           git diff --exit-code -- go.mod go.sum
 
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "::error::gofmt needed on:"; echo "$unformatted"; exit 1
+          fi
+
       - name: Vet
         run: go vet ./...
 
@@ -40,11 +47,10 @@ jobs:
         # -shuffle=on randomizes test order so order-sensitive tests
         # (e.g. env-mutation tests that forget t.Setenv) fail visibly in
         # CI instead of passing only when they happen to run first.
-        # Review finding on -shuffle=on.
         run: go test -race -shuffle=on -covermode=atomic -coverprofile=coverage.out ./...
 
       - name: Coverage threshold gate
-        # Review finding M13. Fail the build if total package coverage
+        # Fail the build if total package coverage
         # drops below the documented floor. 70% is below current real
         # coverage to leave room for refactors but catches catastrophic
         # drops like a PR that deletes a whole test file. Adjust by
@@ -99,8 +105,7 @@ jobs:
         # so the current risk is low, but a SHA pin matches the rest of
         # the workflow's defense-in-depth. Look up the SHA for the
         # v1.1.4 tag at https://github.com/golang/vuln/releases/tag/v1.1.4
-        # before the next workflow touch-up. Review finding on
-        # govulncheck SHA pin.
+        # before the next workflow touch-up.
         run: go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
       - run: govulncheck ./...
 
@@ -118,6 +123,6 @@ jobs:
       - name: Install gosec
         # TODO: pin by SHA once we confirm the exact upstream commit for
         # v2.25.0; leaving the pinned tag in place for now matches the
-        # govulncheck step above. Review finding on missing gosec step.
+        # govulncheck step above.
         run: go install github.com/securego/gosec/v2/cmd/gosec@v2.25.0
       - run: gosec -quiet ./...

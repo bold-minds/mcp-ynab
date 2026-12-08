@@ -115,7 +115,7 @@ func TestCreateTransaction_HappyPath(t *testing.T) {
 
 func TestCreateTransaction_DefaultDateIsToday(t *testing.T) {
 	// Freeze the clock so the asserted default date is deterministic
-	// across midnight UTC boundaries. Review finding H8.
+	// across midnight UTC boundaries.
 	frozen := time.Date(2027, 5, 20, 12, 0, 0, 0, time.UTC)
 	setNowUTC(func() time.Time { return frozen })
 	t.Cleanup(resetNowUTC)
@@ -157,8 +157,7 @@ func TestCreateTransaction_RequiresPayee(t *testing.T) {
 		PlanID: testPlanID, AccountID: testAccountID, AmountMilliunits: 100,
 	})
 	// Assert the full error phrasing, not a weak "payee" substring that
-	// would pass on any unrelated error mentioning "payee". Review nit on
-	// weak strings.Contains assertions.
+	// would pass on any unrelated error mentioning "payee".
 	if err == nil || !strings.Contains(err.Error(), "one of payee_name or payee_id is required") {
 		t.Errorf("expected missing-payee error, got %v", err)
 	}
@@ -170,8 +169,8 @@ func TestCreateTransaction_RequiresPlanAndAccount(t *testing.T) {
 		t.Error("server should not be called")
 	})
 	cases := []CreateTransactionInput{
-		{AccountID: testAccountID, AmountMilliunits: 100, PayeeName: "X"},     // missing plan_id
-		{PlanID: testPlanID, AmountMilliunits: 100, PayeeName: "X"},        // missing account_id
+		{AccountID: testAccountID, AmountMilliunits: 100, PayeeName: "X"}, // missing plan_id
+		{PlanID: testPlanID, AmountMilliunits: 100, PayeeName: "X"},       // missing account_id
 	}
 	for _, in := range cases {
 		if _, _, err := client.CreateTransaction(context.Background(), emptyReq(), in); err == nil {
@@ -234,8 +233,8 @@ func TestCreateTransaction_AmountBoundAcceptedWithMatchingOverride(t *testing.T)
 	}
 }
 
-// TestCreateTransaction_InvalidClearedRejected is the H3 regression. YNAB
-// accepts only {cleared, uncleared, reconciled}; passing anything else
+// TestCreateTransaction_InvalidClearedRejected is the regression test for
+// local cleared-enum validation. YNAB accepts only {cleared, uncleared, reconciled}; passing anything else
 // through would reach YNAB as an upstream 400 without a clear local error.
 func TestCreateTransaction_InvalidClearedRejected(t *testing.T) {
 	t.Setenv(envAllowWrites, "1")
@@ -251,8 +250,8 @@ func TestCreateTransaction_InvalidClearedRejected(t *testing.T) {
 	}
 }
 
-// TestCreateTransaction_PayeeIDAndNameMutuallyExclusive is the M5 regression.
-// YNAB's precedence semantics for both-set are undocumented; reject locally.
+// TestCreateTransaction_PayeeIDAndNameMutuallyExclusive is the regression
+// test for rejecting payee_id and payee_name together. YNAB's precedence semantics for both-set are undocumented; reject locally.
 func TestCreateTransaction_PayeeIDAndNameMutuallyExclusive(t *testing.T) {
 	t.Setenv(envAllowWrites, "1")
 	client, _ := testClient(t, func(_ http.ResponseWriter, _ *http.Request) {
@@ -283,8 +282,8 @@ func TestUpdateCategoryBudgeted_GateOff(t *testing.T) {
 }
 
 func TestUpdateCategoryBudgeted_HappyPathReturnsBeforeAndAfter(t *testing.T) {
-	// Freeze the clock so the "current" → YYYY-MM-01 resolution in
-	// H4 produces a deterministic URL path for this assertion.
+	// Freeze the clock so the "current" → YYYY-MM-01 resolution
+	// produces a deterministic URL path for this assertion.
 	frozen := time.Date(2027, 5, 10, 12, 0, 0, 0, time.UTC)
 	setNowUTC(func() time.Time { return frozen })
 	t.Cleanup(resetNowUTC)
@@ -316,7 +315,7 @@ func TestUpdateCategoryBudgeted_HappyPathReturnsBeforeAndAfter(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Verify the two expected requests happened in order. The URL uses
-	// the frozen-clock-resolved YYYY-MM-01 form (H4) — "current" is a
+	// the frozen-clock-resolved YYYY-MM-01 form — "current" is a
 	// GET convenience only; PATCH requires an ISO date.
 	if len(seenPaths) != 2 {
 		t.Fatalf("expected 2 requests (GET then PATCH), got %d: %v", len(seenPaths), seenPaths)
@@ -365,7 +364,7 @@ func TestUpdateCategoryBudgeted_AmountBound(t *testing.T) {
 	t.Setenv(envAllowWrites, "1")
 	// Delta-based cap needs the before snapshot to compute |new - before|.
 	// Serve a before state of 0 so new=$15K produces a $15K delta that
-	// trips the $10K cap. Review finding H1.
+	// trips the $10K cap.
 	var patchCalled bool
 	client, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPatch {
@@ -391,7 +390,7 @@ func TestUpdateCategoryBudgeted_AmountBound(t *testing.T) {
 }
 
 // TestUpdateCategoryBudgeted_AmountBoundGuardsDelta is the regression test
-// for review finding H1. Prior to the fix, the cap guarded the target
+// for the delta-based cap. Prior to the fix, the cap guarded the target
 // value (`new_budgeted_milliunits`) — allowing a caller to move $50K out
 // of a category by writing a small new value, because |new| < $10K even
 // though |delta| = $50K. The guard must now trigger on |new - before|.
@@ -557,8 +556,8 @@ func TestUpdateTransaction_HappyPathSingleField(t *testing.T) {
 	}
 }
 
-// TestUpdateTransaction_PUTBodyOmitsUntouchedFields is the M11 regression.
-// update_transaction relies on YNAB's documented "omitted JSON field =
+// TestUpdateTransaction_PUTBodyOmitsUntouchedFields is the regression test
+// for partial-update PUT bodies. update_transaction relies on YNAB's documented "omitted JSON field =
 // leave unchanged" semantics. This test asserts that a single-field
 // update produces a PUT body with ONLY that field in the transaction
 // object — nothing else. Any drift where we started sending nil as JSON
@@ -720,11 +719,10 @@ func TestApproveTransaction_GateOff(t *testing.T) {
 
 // ---- registerTools gating --------------------------------------------------
 
-// TestRegisterTools_WritesNotRegisteredWhenGateOff is covered at the
-// subprocess level by the existing TestSubprocess_InitializeAndListTools,
-// but that test currently hard-codes the v0.1.0 tool set. We update it in
-// Step 12 when we add the other v0.2 tools. For now, this in-process test
-// verifies the registerTools function respects the env var.
+// TestRegisterTools_WritesGatedOffByEnvVar exercises the gate-off branch
+// of registerTools in-process. Whether write tools are absent from
+// tools/list is checked at the subprocess level by
+// TestSubprocess_WritesGatedOffWhenEnvUnset.
 func TestRegisterTools_WritesGatedOffByEnvVar(t *testing.T) {
 	t.Setenv(envAllowWrites, "")
 	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0"}, nil)
@@ -735,7 +733,6 @@ func TestRegisterTools_WritesGatedOffByEnvVar(t *testing.T) {
 	// tool-enumeration API in v1.4.1, so behavioral verification that
 	// writes are NOT listed lives in TestSubprocess_WritesGatedOffWhenEnvUnset
 	// which speaks the MCP tools/list protocol against a real subprocess.
-	// Review finding L7.
 }
 
 func TestRegisterTools_WritesRegisteredWhenGateOn(t *testing.T) {
@@ -746,5 +743,5 @@ func TestRegisterTools_WritesRegisteredWhenGateOn(t *testing.T) {
 	// Structural check only. Behavioral verification that every write
 	// tool IS listed lives in TestSubprocess_WritesRegisteredWhenGateOn,
 	// which asserts the exact expected set of 4 write tools via MCP
-	// tools/list. Review finding L7.
+	// tools/list.
 }

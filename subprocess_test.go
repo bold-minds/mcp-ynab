@@ -26,7 +26,7 @@ import (
 
 // cachedBinary is a package-level build cache. Subprocess tests share the
 // compiled binary across the run so we incur one `go build` per `go test`
-// invocation instead of 3–4. Review finding L11.
+// invocation instead of 3–4.
 var (
 	cachedBinary     string
 	cachedBinaryDir  string
@@ -39,8 +39,8 @@ var (
 // t.TempDir() because that scopes the directory to a single test, but
 // the binary is shared across every subprocess test — so the directory
 // has to outlive individual tests and still be cleaned up eventually.
-// Before this hook was added, every `go test` run leaked a
-// /tmp/mcp-ynab-test-binary-* directory. Review nit on leaked temp dirs.
+// Without this hook, every `go test` run would leak a
+// /tmp/mcp-ynab-test-binary-* directory.
 func TestMain(m *testing.M) {
 	code := m.Run()
 	if cachedBinaryDir != "" {
@@ -104,8 +104,7 @@ func startSessionWithEnv(t *testing.T, bin string, extraEnv []string) *mcpSessio
 	// CI box that exports YNAB_ALLOW_WRITES=1 globally would otherwise
 	// silently bypass TestSubprocess_WritesGatedOffWhenEnvUnset — the one
 	// test that pins the bimodal startup gate. We explicitly re-add the
-	// variable only when a caller passes it in extraEnv. Review finding
-	// on test hermeticity.
+	// variable only when a caller passes it in extraEnv.
 	parent := cmd.Environ()
 	filtered := parent[:0]
 	for _, kv := range parent {
@@ -157,7 +156,7 @@ func (s *mcpSession) send(t *testing.T, msg any) {
 //
 // On timeout, the reader goroutine is cancelled by closing the subprocess
 // stdin (which causes the server to exit, unblocking the blocked
-// ReadBytes). Review finding L10.
+// ReadBytes).
 func (s *mcpSession) recvMatching(t *testing.T, wantID int, deadline time.Duration) map[string]any {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), deadline)
@@ -439,9 +438,7 @@ func TestSubprocess_SDKValidatesMissingRequiredArg(t *testing.T) {
 // Handler-level fallback checks (empty plan_id, missing required fields)
 // are covered by unit tests against each handler method directly — see
 // TestGetMonth_RequiresPlanID and analogous checks in tools_test.go /
-// tools_tasks_test.go / tools_writes_test.go. An earlier version of this
-// file held a t.Skip() stub marker that served no purpose beyond
-// documentation; removed per review nit about dead tests.
+// tools_tasks_test.go / tools_writes_test.go.
 
 // TestSubprocess_StoreTokenReadsStdin exercises the store-token subcommand.
 // It does NOT actually talk to the OS keyring (which may not be present on

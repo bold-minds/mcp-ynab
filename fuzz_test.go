@@ -3,8 +3,8 @@
 // Fuzz tests for pure helper functions. These are light-weight —
 // each runs briefly under `go test -fuzz=` but also executes as
 // regular tests via the seed corpus on every `go test` invocation.
-// Review nit: "No fuzz tests for formatMilliunits, sanitize, date
-// parsing, frequencyOccurrences."
+// Covered: formatMilliunits, sanitize, date parsing, and
+// frequencyOccurrences.
 //
 // The invariant under test in each case is a safety property that
 // must hold for ALL inputs, not just canonical values:
@@ -75,8 +75,7 @@ func FuzzSanitize(f *testing.F) {
 		// replacement (e.g. a future refactor that builds the
 		// substitution string via fmt) could splice "Bearer " into a
 		// previously-clean message. The symmetric check catches that
-		// class of regression. Review nit on FuzzSanitize bearer
-		// introduction.
+		// class of regression.
 		if !bearerRe.MatchString(s) && bearerRe.MatchString(out) {
 			t.Fatalf("sanitize introduced a bearer pattern: in=%q out=%q", s, out)
 		}
@@ -128,7 +127,6 @@ func FuzzFrequencyOccurrences(f *testing.F) {
 		// is a no-op path the fuzzer gains nothing from exploring. Skip
 		// those inputs so the corpus focuses on well-ordered windows
 		// where the output contract actually has something to verify.
-		// Review finding on fuzz_test clamp.
 		if winStart > winEnd {
 			return
 		}
