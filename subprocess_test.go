@@ -369,18 +369,16 @@ func TestSubprocess_WritesRegisteredWhenGateOn(t *testing.T) {
 }
 
 // TestSubprocess_SDKValidatesMissingRequiredArg confirms that when the LLM
-// calls a tool WITHOUT a required argument, the SDK rejects the call at the
-// PROTOCOL layer — before any handler code executes and before any code path
-// that could touch our token. In go-sdk v1.4.1 this manifests as a JSON-RPC
-// -32602 "invalid params" response, not a CallToolResult, because schema
-// validation failures are considered protocol violations rather than tool
-// execution errors.
+// calls a tool WITHOUT a required argument, the SDK rejects the call before
+// any handler code executes and before any code path that could touch our
+// token. Since go-sdk v1.6.0 the rejection is a CallToolResult with isError
+// set, as the MCP spec asks for input validation errors, and its text starts
+// with the SDK's own "validating \"arguments\"" prefix.
 //
-// This is the behavior we WANT: the handler's own fallback ("plan_id is
-// required") is a secondary line of defense. The primary check runs before
-// the handler, ensuring that a malformed call can never reach our code
-// paths. The test asserts both: that the error is a protocol error, and
-// that it identifies the missing field.
+// That prefix is the proof the handler was never reached: the handler's own
+// fallback ("plan_id is required") is a secondary line of defense and never
+// says it. The test asserts that the call is rejected as an error, by the
+// SDK's validator, and that the error names the missing field.
 func TestSubprocess_SDKValidatesMissingRequiredArg(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping subprocess test in -short mode")
@@ -400,8 +398,7 @@ func TestSubprocess_SDKValidatesMissingRequiredArg(t *testing.T) {
 	s.send(t, map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"})
 
 	// list_accounts without plan_id. SDK validates against the derived
-	// JSON Schema (where plan_id is required) and rejects at the protocol
-	// layer with code -32602 "invalid params".
+	// JSON Schema (where plan_id is required) and rejects before the handler.
 	s.send(t, map[string]any{
 		"jsonrpc": "2.0", "id": 2, "method": "tools/call",
 		"params": map[string]any{
@@ -411,25 +408,26 @@ func TestSubprocess_SDKValidatesMissingRequiredArg(t *testing.T) {
 	})
 	resp := s.recvMatching(t, 2, 5*time.Second)
 
-	// Expect a JSON-RPC error frame, NOT a result. This is the stricter
-	// outcome: validation happened before our handler was reached.
-	if _, hasResult := resp["result"]; hasResult {
-		t.Fatalf("expected protocol error, got tool result: %+v", resp)
-	}
-	errObj, ok := resp["error"].(map[string]any)
+	// Expect a tool result with isError set, whose text comes from the
+	// SDK's validator, not from our handler.
+	result, ok := resp["result"].(map[string]any)
 	if !ok {
-		t.Fatalf("expected error object, got: %+v", resp)
+		t.Fatalf("expected a tool result with isError, got: %+v", resp)
 	}
-	code, _ := errObj["code"].(float64)
-	if int(code) != -32602 {
-		t.Errorf("expected error code -32602 (invalid params), got %v", code)
+	if isErr, _ := result["isError"].(bool); !isErr {
+		t.Fatalf("expected isError=true, got: %+v", result)
 	}
-	msg, _ := errObj["message"].(string)
+	content, _ := result["content"].([]any)
+	if len(content) == 0 {
+		t.Fatalf("expected error content, got: %+v", result)
+	}
+	first, _ := content[0].(map[string]any)
+	msg, _ := first["text"].(string)
+	if !strings.HasPrefix(msg, `validating "arguments"`) {
+		t.Errorf("error did not come from the SDK's validator, so the handler may have run: %q", msg)
+	}
 	if !strings.Contains(msg, "plan_id") {
 		t.Errorf("error message does not mention plan_id: %q", msg)
-	}
-	if !strings.Contains(msg, "validating") && !strings.Contains(msg, "required") {
-		t.Errorf("error message does not look like a validation error: %q", msg)
 	}
 	// Sanity: no token sentinel should appear anywhere.
 	full, _ := json.Marshal(resp)

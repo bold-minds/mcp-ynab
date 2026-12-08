@@ -8,7 +8,7 @@
 # PinnedDependencies check passes and an upstream tag rewrite cannot silently
 # change our base image. Dependabot will track digest updates.
 
-FROM golang:1.25-alpine@sha256:8e02eb337d9e0ea459e041f1ee5eece41cbb61f1d83e7d883a3e2fb4862063fa AS build
+FROM golang:1.26-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS build
 WORKDIR /src
 # ca-certificates were installed here in an earlier iteration to let the
 # build stage fetch modules over HTTPS, but the golang:alpine base image
@@ -26,7 +26,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     -ldflags "-s -w -X main.Version=${VERSION}" \
     -o /out/mcp-ynab .
 
-FROM gcr.io/distroless/static-debian12:nonroot@sha256:a9329520abc449e3b14d5bc3a6ffae065bdde0f02667fa10880c49b35c109fd1
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:d093aa3e30dbadd3efe1310db061a14da60299baff8450a17fe0ccc514a16639
 COPY --from=build /out/mcp-ynab /usr/local/bin/mcp-ynab
 USER nonroot:nonroot
 ENTRYPOINT ["/usr/local/bin/mcp-ynab"]
